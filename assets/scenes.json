@@ -1,0 +1,22 @@
+{
+  "scenes": [
+    ["grid", "Grid", 60], ["tunnel", "Tunnel", 60], ["code", "Code", 60], ["warp", "Warp", 60],
+    ["city", "City", 60], ["strands", "Strands", 50], ["honeycomb", "Honeycomb", 60], ["circuit", "Circuit", 60],
+    ["aurora", "Aurora", 35], ["lava", "Lava", 50], ["contours", "Contours", 50], ["constellation", "Constellation", 40],
+    ["equalizer", "Equalizer", 60], ["cubes", "Cubes", 60]
+  ],
+  "palettes": [
+    ["neon", "Neon", "#0a0618", "#ff2e88", "#27d3ff", "#ffd23f"],
+    ["matrix", "Matrix", "#020a05", "#17e868", "#0a7a3c", "#d4ffe0"],
+    ["ember", "Ember", "#120504", "#ff4b1f", "#ff9e2c", "#ffe9b8"],
+    ["ice", "Ice", "#030b16", "#3aa7ff", "#9be4ff", "#ffffff"],
+    ["toxic", "Toxic", "#0a0d03", "#b8f500", "#4fae1c", "#f5ffce"],
+    ["blood", "Blood", "#0c0204", "#e0122d", "#7d0a22", "#ffb3a6"],
+    ["gold", "Gold", "#0d0903", "#e8a92c", "#96601a", "#fff0c4"],
+    ["abyss", "Abyss", "#01100f", "#00b8a0", "#0b5f8a", "#c9fff2"],
+    ["sunset", "Sunset", "#160a1c", "#ff7a4d", "#b13c7e", "#ffd49a"],
+    ["ash", "Ash", "#0b0b0c", "#c9c7c1", "#66655f", "#ffffff"],
+    ["cherry", "Cherry", "#12040d", "#ff5fa2", "#8f2f6b", "#ffe3ee"],
+    ["cobalt", "Cobalt", "#03051a", "#2f4dff", "#00c2d8", "#ffcf5c"]
+  ]
+}

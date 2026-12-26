@@ -1,0 +1,5 @@
+/target
+*.mp4
+*.wmv
+*.exe
+!/tests/*.mp4

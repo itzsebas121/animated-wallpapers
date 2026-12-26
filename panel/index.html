@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Animated Wallpapers</title>
+<link rel="stylesheet" href="style.css">
+<body>
+<main>
+  <section id="scene" aria-label="Your screens"><div id="map"></div></section>
+  <section id="library" aria-label="Library">
+    <header>
+      <div class="options tabs" role="radiogroup" aria-label="Library" id="tabs">
+        <button role="radio" data-v="scenes">Scenes</button><button role="radio" data-v="videos">My videos</button><button role="radio" data-v="favorites">Favorites</button>
+      </div>
+      <span class="spacer"></span>
+      <button class="link" id="folder">Open folder</button>
+      <button class="button" id="add">Add videos</button>
+    </header>
+    <div id="sub">
+      <div class="options" role="radiogroup" aria-label="Orientation" id="filter">
+        <button role="radio" data-v="all">All</button><button role="radio" data-v="h">Landscape</button><button role="radio" data-v="v">Portrait</button>
+      </div>
+      <div id="colors" role="radiogroup" aria-label="Color"></div>
+    </div>
+    <div id="list"></div>
+  </section>
+</main>
+<aside>
+  <section id="details"></section>
+  <section id="general">
+    <h3>Pause when</h3>
+    <label class="row"><span>Playing in full screen</span><input type="checkbox" data-g="game"></label>
+    <label class="row"><span>A window covers the screen</span><input type="checkbox" data-g="covered"></label>
+    <label class="row"><span>Running on battery</span><input type="checkbox" data-g="battery"></label>
+    <h3>Rotate favorites</h3>
+    <div class="options row" role="radiogroup" aria-label="Rotate favorites" id="rotate">
+      <button role="radio" data-v="0">Never</button><button role="radio" data-v="10">10 min</button><button role="radio" data-v="30">30 min</button><button role="radio" data-v="60">1 h</button>
+    </div>
+    <h3>Startup</h3>
+    <label class="row"><span>Start with Windows</span><input type="checkbox" data-g="autostart"></label>
+  </section>
+  <footer><span id="state"></span><button class="link" id="engine"></button></footer>
+</aside>
+<div id="notice" role="status"></div>
+<script type="module" src="panel.js"></script>
+</body>
+</html>
