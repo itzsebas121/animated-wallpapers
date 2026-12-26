@@ -9,15 +9,17 @@ mod logic;
 mod panel;
 mod system;
 mod wallpaper;
+mod widgets;
 
 use i18n::tr;
 use tray::{Action, Notice, Tray};
 use installer::TRAY;
-use logic::{scene, next_favorite, ScreenSettings, Config};
+use logic::{next_favorite, scene, Config};
 use std::io::Write;
 use std::process::Command;
 use std::time::{Duration, Instant};
 use wallpaper::{Gpu, Wallpaper};
+use widgets::Widgets;
 use windows::core::w;
 use windows::Win32::Foundation::*;
 use windows::Win32::Media::MediaFoundation::*;
@@ -37,6 +39,7 @@ fn log(t: &str) {
 struct App {
     gpu: Gpu,
     wallpapers: Vec<Wallpaper>,
+    widgets: Widgets,
     screens: Vec<system::Screen>,
     config: Config,
     desktop: HWND,
@@ -49,6 +52,7 @@ impl App {
         let mut a = App {
             gpu: Gpu::new()?,
             wallpapers: vec![],
+            widgets: Widgets::new()?,
             screens: vec![],
             config: Config::default(),
             desktop: HWND::default(),
@@ -75,9 +79,9 @@ impl App {
         let _ = std::fs::remove_file(installer::data_dir().join("log.txt"));
         self.config = library::config();
         let p: Vec<_> = self.screens.iter().map(|p| (p.name.clone(), p.area.portrait())).collect();
-        let ajustes = self.config.resolve(&p, &library::videos());
+        let settings = self.config.resolve(&p, &library::videos());
         let mut previous = std::mem::take(&mut self.wallpapers);
-        for (p, a) in self.screens.iter().zip(ajustes) {
+        for (p, a) in self.screens.iter().zip(&settings) {
             let Some(video) = a.video.as_ref().filter(|_| a.enabled).map(|v| match scene(v) {
                 Some(_) => v.into(),
                 None => library::folder().join(v),
@@ -87,14 +91,17 @@ impl App {
             let same = |f: &Wallpaper| f.screen.name == p.name && f.video == video;
             if let Some(i) = previous.iter().position(same) {
                 let mut f = previous.swap_remove(i);
-                f.update(a);
+                f.update(a.clone());
                 self.wallpapers.push(f);
                 continue;
             }
-            match Wallpaper::new(&self.gpu, p.clone(), ScreenSettings::clone(&a), video) {
+            match Wallpaper::new(&self.gpu, p.clone(), a.clone(), video) {
                 Ok(f) => self.wallpapers.push(f),
                 Err(e) => log(&format!("{}: {e}", p.name)),
             }
+        }
+        if let Err(e) = self.widgets.set(&self.screens, &settings) {
+            log(&format!("widgets: {e}"));
         }
     }
 
@@ -131,10 +138,15 @@ impl App {
             || self.desktop.is_invalid()
             || self.screens != system::screens()
             || self.wallpapers.iter().any(|f| !f.alive())
+            || !self.widgets.alive()
         {
             self.rebuild();
         }
         let (covered, game) = system::covered(&self.screens);
+        // Widgets stay on time even when the wallpapers are paused.
+        if let Err(e) = self.widgets.tick(&self.screens, &covered) {
+            log(&format!("widgets: {e}"));
+        }
         let g = self.config.general.clone();
         let all = self.paused || (g.game && game) || (g.battery && system::on_battery());
         if g.rotate > 0 && !all && self.last_change.elapsed() >= Duration::from_secs(g.rotate as u64 * 60) {

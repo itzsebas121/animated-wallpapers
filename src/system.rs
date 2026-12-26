@@ -1,10 +1,13 @@
-//! Questions for Windows: screens, windows covering the desktop, and power.
+//! Questions for Windows: screens, windows covering the desktop, power, time and load.
 use crate::logic::Rect;
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::*;
+use windows::Win32::Globalization::*;
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+use windows::Win32::System::Threading::GetSystemTimes;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -129,4 +132,62 @@ pub fn covered(screens: &[Screen]) -> (Vec<bool>, bool) {
         let _ = EnumWindows(Some(each), LPARAM(&mut b as *mut _ as isize));
     }
     (b.covered, b.game)
+}
+
+pub fn cursor() -> (i32, i32) {
+    let mut p = POINT::default();
+    unsafe {
+        let _ = GetCursorPos(&mut p);
+    }
+    (p.x, p.y)
+}
+
+/// The time in the user's format, without seconds or AM/PM.
+pub fn time() -> String {
+    let mut b = [0u16; 32];
+    let flags = TIME_FORMAT_FLAGS(TIME_NOSECONDS.0 | TIME_NOTIMEMARKER.0);
+    unsafe { GetTimeFormatEx(PCWSTR::null(), flags, None, PCWSTR::null(), Some(&mut b)) };
+    from_wide(&b).trim().to_string()
+}
+
+/// Weekday, month and day in the user's language and order.
+pub fn date() -> String {
+    const MONTH_DAY: ENUM_DATE_FORMATS_FLAGS = ENUM_DATE_FORMATS_FLAGS(0x80);
+    let part = |flags, format: PCWSTR| {
+        let mut b = [0u16; 80];
+        unsafe { GetDateFormatEx(PCWSTR::null(), flags, None, format, Some(&mut b), PCWSTR::null()) };
+        from_wide(&b)
+    };
+    format!("{}, {}", part(ENUM_DATE_FORMATS_FLAGS(0), w!("dddd")), part(MONTH_DAY, PCWSTR::null()))
+}
+
+/// Memory in use, as a %.
+pub fn memory() -> u32 {
+    let mut m = MEMORYSTATUSEX { dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
+    unsafe {
+        let _ = GlobalMemoryStatusEx(&mut m);
+    }
+    m.dwMemoryLoad
+}
+
+/// Processor use between one call and the next.
+#[derive(Default)]
+pub struct Cpu {
+    idle: u64,
+    total: u64,
+}
+
+impl Cpu {
+    pub fn usage(&mut self) -> u32 {
+        let (mut i, mut k, mut u) = (FILETIME::default(), FILETIME::default(), FILETIME::default());
+        if unsafe { GetSystemTimes(Some(&mut i), Some(&mut k), Some(&mut u)) }.is_err() {
+            return 0;
+        }
+        let n = |t: FILETIME| (t.dwHighDateTime as u64) << 32 | t.dwLowDateTime as u64;
+        // Kernel time already includes idle time.
+        let (idle, total) = (n(i), n(k) + n(u));
+        let (di, dt) = (idle.saturating_sub(self.idle), total.saturating_sub(self.total));
+        (self.idle, self.total) = (idle, total);
+        (dt.saturating_sub(di) * 100).checked_div(dt).unwrap_or(0) as u32
+    }
 }

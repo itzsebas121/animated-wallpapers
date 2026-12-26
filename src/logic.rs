@@ -67,6 +67,82 @@ pub fn place(fit: Fit, position: u32, video: (u32, u32), screen: (i32, i32)) -> 
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WidgetKind {
+    #[default]
+    Clock,
+    System,
+    Music,
+}
+
+/// `x` and `y` go from 0 (left, top) to 100 (right, bottom). `size` is a %.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Widget {
+    pub kind: WidgetKind,
+    pub x: u32,
+    pub y: u32,
+    pub size: u32,
+}
+
+impl Default for Widget {
+    fn default() -> Self {
+        Self { kind: WidgetKind::Clock, x: 100, y: 0, size: 100 }
+    }
+}
+
+impl Widget {
+    /// Position and size on a screen, and scale: 1 on a 1080p screen. The panel repeats this in `placeWidget`.
+    pub fn place(&self, width: i32, height: i32) -> (i32, i32, i32, i32, f32) {
+        let unit = width.min(height) as f32 / 1080.0;
+        let k = unit * self.size.clamp(50, 200) as f32 / 100.0;
+        let (w, h) = match self.kind {
+            WidgetKind::Clock => (460.0, 176.0),
+            WidgetKind::System => (300.0, 92.0),
+            WidgetKind::Music => (420.0, 70.0),
+        };
+        let (w, h, margin) = ((w * k).round(), (h * k).round(), 64.0 * unit);
+        let at = |free: f32, p: u32| (margin + (free - 2.0 * margin).max(0.0) * p.min(100) as f32 / 100.0).round() as i32;
+        (at(width as f32 - w, self.x), at(height as f32 - h, self.y), w as i32, h as i32, k)
+    }
+}
+
+/// The mouse as the scenes see it: `data[0]` is its position and recent speed; the rest, the places
+/// it has been and how many seconds ago. The panel repeats this in panel/scenes.js.
+pub struct Pointer {
+    pub data: [[f32; 4]; 16],
+    drop: f32,
+}
+
+impl Default for Pointer {
+    fn default() -> Self {
+        let mut data = [[0.0, 0.0, 100.0, 0.0]; 16];
+        data[0][2] = 0.0;
+        Self { data, drop: 0.0 }
+    }
+}
+
+impl Pointer {
+    /// Moves smoothly towards the mouse.
+    pub fn step(&mut self, x: f32, y: f32, dt: f32) {
+        let [px, py, speed, _] = self.data[0];
+        let k = 1.0 - (-dt * 14.0).exp();
+        let (nx, ny) = (px + (x - px) * k, py + (y - py) * k);
+        let target = ((nx - px).hypot(ny - py) / dt.max(0.001)).min(1.0);
+        self.data[0] = [nx, ny, speed + (target - speed) * (1.0 - (-dt * 5.0).exp()), 0.0];
+        for m in &mut self.data[1..] {
+            m[2] += dt;
+        }
+        self.drop += dt;
+        if self.drop >= 0.11 && (nx - self.data[1][0]).hypot(ny - self.data[1][1]) > 0.012 {
+            self.data.copy_within(1..15, 2);
+            self.data[1] = [nx, ny, 0.0, 0.0];
+            self.drop = 0.0;
+        }
+    }
+}
+
 /// Settings of one screen. `video` is a file name inside the library, or a scene.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -77,11 +153,12 @@ pub struct ScreenSettings {
     pub position: u32,
     pub speed: u32,
     pub enabled: bool,
+    pub widgets: Vec<Widget>,
 }
 
 impl Default for ScreenSettings {
     fn default() -> Self {
-        Self { id: String::new(), video: None, fit: Fit::Fill, position: 50, speed: 100, enabled: true }
+        Self { id: String::new(), video: None, fit: Fit::Fill, position: 50, speed: 100, enabled: true, widgets: vec![] }
     }
 }
 
@@ -242,6 +319,35 @@ mod tests {
         assert_eq!(next_favorite(&[], &v, None), None);
         assert_eq!(scene("scene:lava/gold"), Some(("lava", "gold")));
         assert_eq!(default_video(&[], true, 0).as_deref(), Some("scene:city/sunset"));
+    }
+
+    #[test]
+    fn widgets_stay_inside_the_screen() {
+        for (w, h) in [(1920, 1080), (900, 1440)] {
+            for kind in [WidgetKind::Clock, WidgetKind::System, WidgetKind::Music] {
+                for (x, y, size) in [(0, 0, 100), (100, 100, 100), (50, 50, 200), (999, 999, 999)] {
+                    let (px, py, pw, ph, k) = Widget { kind, x, y, size }.place(w, h);
+                    assert!(px >= 0 && py >= 0 && px + pw <= w + 60 && py + ph <= h && k > 0.0);
+                }
+            }
+        }
+        assert_eq!(Widget::default().place(1920, 1080), (1396, 64, 460, 176, 1.0));
+        let c = Config::parse(r#"{"screens":[{"id":"D1","widgets":[{"kind":"music","x":10}]}]}"#);
+        assert_eq!(c.screens[0].widgets, [Widget { kind: WidgetKind::Music, x: 10, y: 0, size: 100 }]);
+    }
+
+    #[test]
+    fn pointer_follows_and_leaves_a_trail() {
+        let mut p = Pointer::default();
+        for i in 0..60 {
+            p.step(i as f32 / 60.0, 0.2, 1.0 / 30.0);
+        }
+        assert!((p.data[0][0] - 1.0).abs() < 0.1 && p.data[0][2] > 0.1);
+        assert!(p.data[1][2] < p.data[2][2] && p.data[1][0] > p.data[2][0]);
+        for _ in 0..120 {
+            p.step(1.0, 0.2, 1.0 / 30.0);
+        }
+        assert!(p.data[0][2] < 0.01 && p.data[1][2] > 1.6);
     }
 
     #[test]

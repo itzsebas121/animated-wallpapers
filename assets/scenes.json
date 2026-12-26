@@ -1,9 +1,11 @@
 {
   "scenes": [
-    ["grid", "Grid", 60], ["tunnel", "Tunnel", 60], ["code", "Code", 60], ["warp", "Warp", 60],
-    ["city", "City", 60], ["strands", "Strands", 50], ["honeycomb", "Honeycomb", 60], ["circuit", "Circuit", 60],
-    ["aurora", "Aurora", 35], ["lava", "Lava", 50], ["contours", "Contours", 50], ["constellation", "Constellation", 40],
-    ["equalizer", "Equalizer", 60], ["cubes", "Cubes", 60]
+    ["grid", "Grid", 60, false], ["tunnel", "Tunnel", 60, false], ["code", "Code", 60, false], ["warp", "Warp", 60, false],
+    ["city", "City", 60, false], ["strands", "Strands", 50, false], ["honeycomb", "Honeycomb", 60, false], ["circuit", "Circuit", 60, false],
+    ["aurora", "Aurora", 35, false], ["lava", "Lava", 50, false], ["contours", "Contours", 50, false], ["constellation", "Constellation", 40, false],
+    ["equalizer", "Equalizer", 60, false], ["cubes", "Cubes", 60, false],
+    ["ripples", "Ripples", 50, true], ["shield", "Shield", 50, true], ["magnet", "Magnet", 60, true],
+    ["blackhole", "Black hole", 50, true], ["storm", "Storm", 50, true], ["comet", "Comet", 50, true]
   ],
   "palettes": [
     ["neon", "Neon", "#0a0618", "#ff2e88", "#27d3ff", "#ffd23f"],

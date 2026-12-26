@@ -1,7 +1,7 @@
 //! One screen's wallpaper, a looping video or a scene, drawn by the GPU behind the icons.
 use crate::scenes::Scene;
-use crate::logic::{place, scene, ScreenSettings};
-use crate::system::{progman, window_rect, Screen};
+use crate::logic::{place, scene, Pointer, Rect, ScreenSettings};
+use crate::system::{cursor, progman, window_rect, Screen};
 use std::path::PathBuf;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -122,15 +122,54 @@ unsafe fn desktop_layer() -> (HWND, HWND) {
     (p, HWND::default())
 }
 
+/// Creates a hidden window that covers `area` right below the desktop icons.
+pub unsafe fn layer(area: Rect) -> Result<HWND> {
+    let (parent, _) = desktop_layer();
+    let origin = window_rect(parent);
+    let z = area;
+    // Black until the first frame arrives. Registering it again does nothing.
+    let class = WNDCLASSW {
+        lpfnWndProc: Some(proc),
+        hInstance: GetModuleHandleW(None)?.into(),
+        hbrBackground: HBRUSH(GetStockObject(BLACK_BRUSH).0),
+        lpszClassName: w!("AnimatedWallpapersWindow"),
+        ..Default::default()
+    };
+    RegisterClassW(&class);
+    let window = CreateWindowExW(
+        WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
+        class.lpszClassName,
+        w!("Animated wallpaper"),
+        WS_CHILD | WS_DISABLED,
+        z.x - origin.x,
+        z.y - origin.y,
+        z.width(),
+        z.height(),
+        parent,
+        None,
+        GetModuleHandleW(None)?,
+        None,
+    )?;
+    raise(window);
+    Ok(window)
+}
+
+/// Puts a window right below the icons, above every other layer.
+pub unsafe fn raise(window: HWND) {
+    let (_, icons) = desktop_layer();
+    let _ = SetWindowPos(window, icons, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+}
+
 pub struct Wallpaper {
     pub screen: Screen,
-    pub ajustes: ScreenSettings,
+    pub settings: ScreenSettings,
     pub video: PathBuf,
     window: HWND,
     swapchain: IDXGISwapChain1,
     engine: Option<IMFMediaEngine>,
     scene: Option<Scene>,
     clock: f64,
+    pointer: Pointer,
     last_frame: Instant,
     last: i64,
     resume_at: f64,
@@ -138,38 +177,14 @@ pub struct Wallpaper {
 }
 
 impl Wallpaper {
-    pub fn new(g: &Gpu, screen: Screen, ajustes: ScreenSettings, video: PathBuf) -> Result<Self> {
+    pub fn new(g: &Gpu, screen: Screen, settings: ScreenSettings, video: PathBuf) -> Result<Self> {
         let e = match video.to_str().and_then(scene) {
             Some((id, palette)) => Some(Scene::new(&g.d3d, id, palette)?),
             None => None,
         };
         unsafe {
-            let (parent, icons) = desktop_layer();
-            let origin = window_rect(parent);
             let z = screen.area;
-            // Black until the first frame arrives. Registering it again does nothing.
-            let class = WNDCLASSW {
-                lpfnWndProc: Some(proc),
-                hInstance: GetModuleHandleW(None)?.into(),
-                hbrBackground: HBRUSH(GetStockObject(BLACK_BRUSH).0),
-                lpszClassName: w!("AnimatedWallpapersWindow"),
-                ..Default::default()
-            };
-            RegisterClassW(&class);
-            let window = CreateWindowExW(
-                WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
-                class.lpszClassName,
-                w!("Animated wallpaper"),
-                WS_CHILD | WS_DISABLED,
-                z.x - origin.x,
-                z.y - origin.y,
-                z.width(),
-                z.height(),
-                parent,
-                None,
-                GetModuleHandleW(None)?,
-                None,
-            )?;
+            let window = layer(z)?;
             let (w, h) = e.as_ref().map_or((z.width(), z.height()), |e| e.size(z.width(), z.height()));
             let create = || -> Result<IDXGISwapChain1> {
                 SetLayeredWindowAttributes(window, COLORREF(0), 255, LWA_ALPHA)?;
@@ -193,16 +208,16 @@ impl Wallpaper {
                     return Err(e);
                 }
             };
-            let _ = SetWindowPos(window, icons, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
             Ok(Self {
                 screen,
-                ajustes,
+                settings,
                 video,
                 window,
                 swapchain,
                 engine: None,
                 scene: e,
                 clock: 14.0,
+                pointer: Pointer::default(),
                 last_frame: Instant::now(),
                 last: -1,
                 resume_at: 0.0,
@@ -251,14 +266,14 @@ impl Wallpaper {
     }
 
     unsafe fn apply_speed(&self, m: &IMFMediaEngine) {
-        let v = self.ajustes.speed as f64 / 100.0;
+        let v = self.settings.speed as f64 / 100.0;
         let _ = m.SetDefaultPlaybackRate(v);
         let _ = m.SetPlaybackRate(v);
     }
 
     /// Changes fit, position and speed without restarting the video.
     pub fn update(&mut self, a: ScreenSettings) {
-        self.ajustes = a;
+        self.settings = a;
         if let Some(m) = &self.engine {
             unsafe { self.apply_speed(m) };
         }
@@ -287,10 +302,15 @@ impl Wallpaper {
             }
             self.last_frame = Instant::now();
             // Resumes where it was after a pause. Restarts every two hours to keep float precision.
-            self.clock = (self.clock + dt.min(0.1) * self.ajustes.speed as f64 / 100.0) % 7200.0;
+            self.clock = (self.clock + dt.min(0.1) * self.settings.speed as f64 / 100.0) % 7200.0;
             let z = self.screen.area;
+            if e.reactive {
+                let ((x, y), side) = (cursor(), z.width().min(z.height()) as f32);
+                let (x, y) = ((x - z.x) as f32 - z.width() as f32 / 2.0, z.height() as f32 / 2.0 - (y - z.y) as f32);
+                self.pointer.step(x / side, y / side, dt.min(0.1) as f32);
+            }
             unsafe {
-                e.draw(&g.d3d, &self.swapchain.GetBuffer(0)?, e.size(z.width(), z.height()), self.clock)?;
+                e.draw(&g.d3d, &self.swapchain.GetBuffer(0)?, e.size(z.width(), z.height()), self.clock, &self.pointer)?;
                 self.swapchain.Present(0, DXGI_PRESENT(0)).ok()?;
                 if self.last < 0 {
                     self.last = 0;
@@ -316,7 +336,7 @@ impl Wallpaper {
             let (mut w, mut h) = (0u32, 0u32);
             m.GetNativeVideoSize(Some(&mut w), Some(&mut h))?;
             let (pw, ph) = (self.screen.area.width(), self.screen.area.height());
-            let ((l, a, r, b), z) = place(self.ajustes.fit, self.ajustes.position, (w, h), (pw, ph));
+            let ((l, a, r, b), z) = place(self.settings.fit, self.settings.position, (w, h), (pw, ph));
             let source = MFVideoNormalizedRect { left: l, top: a, right: r, bottom: b };
             let target = RECT { left: z.0, top: z.1, right: z.2, bottom: z.3 };
             let canvas: ID3D11Texture2D = self.swapchain.GetBuffer(0)?;

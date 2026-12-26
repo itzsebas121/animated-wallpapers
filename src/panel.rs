@@ -114,10 +114,10 @@ fn environment() -> Value {
 fn state(mut e: Value) -> Value {
     let c = library::config();
     let p: Vec<_> = system::screens().iter().map(|p| (p.name.clone(), p.area.portrait())).collect();
-    let ajustes = c.resolve(&p, &library::videos());
+    let settings = c.resolve(&p, &library::videos());
     if let Some(list) = e["screens"].as_array_mut() {
         for p in list {
-            let Some(a) = ajustes.iter().find(|a| p["id"] == a.id.as_str()) else { continue };
+            let Some(a) = settings.iter().find(|a| p["id"] == a.id.as_str()) else { continue };
             if let (Some(p), Ok(Value::Object(a))) = (p.as_object_mut(), serde_json::to_value(a)) {
                 p.extend(a);
             }

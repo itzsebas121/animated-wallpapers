@@ -27,6 +27,15 @@ foreach ($scene in 'city/neon', 'grid/neon', 'cubes/ice', 'contours/ember') {
   Get-Content "$data\log.txt" -ErrorAction SilentlyContinue
   if ($scene -ne 'contours/ember') { Start-Process $exe '--close' -Wait }
 }
+Start-Process $exe '--close' -Wait
+$widgets = @(@{ kind = 'clock'; x = 100; y = 0 }, @{ kind = 'system'; x = 100; y = 100 })
+$config = @{ screens = @(@{ id = '\\.\DISPLAY1'; video = 'scene:blackhole/ember'; widgets = $widgets }) }
+ConvertTo-Json $config -Depth 5 | Set-Content "$data\config.json"
+$player = Start-Process $exe '--run' -PassThru; Start-Sleep 3
+foreach ($i in 0..20) { [Windows.Forms.Cursor]::Position = New-Object Drawing.Point (150 + $i * 8), (600 - $i * 4); Start-Sleep -Milliseconds 60 }
+Start-Sleep 1; Save-Screen '5-mouse-and-widgets'
+$player.Refresh(); "Mouse and widgets: alive=$(-not $player.HasExited) RAM=$([int]($player.WorkingSet64/1MB)) MB"
+Get-Content "$data\log.txt" -ErrorAction SilentlyContinue
 $panel = Start-Process $exe '--panel' -PassThru; Start-Sleep 12
 Save-Screen '3-panel'
 "Panel: alive=$(-not $panel.HasExited)"

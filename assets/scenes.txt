@@ -242,3 +242,93 @@ vec3 cubes(vec2 p, float t) {
   c += C3 * smoothstep(0.016, 0.004, min(d, ar)) * (0.05 + 0.75 * pow(wave, 9.0));
   return c;
 }
+
+// Scenes that react to the mouse. M[0] is the pointer: xy = position, z = recent speed from 0 to 1.
+// M[1] to M[15] are the places it has been, newest first: xy = position, z = age in seconds.
+
+float fade(float age) { return clamp(1.0 - age / 1.6, 0.0, 1.0); }
+
+vec3 ripples(vec2 p, float t) {
+  vec2 n = vec2(vnoise(p * 5.0 + vec2(t * 0.3, 0.0)) - 0.5, vnoise(p * 5.0 + vec2(9.0, -t * 0.27)) - 0.5) * 0.7;
+  float crest = 0.0;
+  for (int k = 1; k < 16; k++) {
+    float a = M[k].z; vec2 d = p - M[k].xy; float r = length(d); float q = r - a * 0.38;
+    float w = sin(q * 85.0) * exp(-q * q * 700.0) * fade(a) * fade(a);
+    n += d / (r + 0.03) * w * 0.9; crest += abs(w);
+  }
+  vec2 q = p + n * 0.045; float c1 = fbm(q * 2.6 + vec2(t * 0.04, 0.0));
+  float v = abs(sin(q.x * 11.0 + c1 * 9.0 + t * 0.35) + sin(q.y * 10.0 - c1 * 8.0 - t * 0.3)) * 0.5;
+  float ca = pow(clamp(1.0 - v, 0.0, 1.0), 6.0);
+  vec3 c = mix(C0, C2 * 0.45, c1 * c1) + mix(C1, C2, c1) * ca * 0.4;
+  float shine = max(dot(n, vec2(0.6, 0.8)), 0.0);
+  return c + C1 * crest * 0.35 + C3 * pow(min(shine, 1.0), 3.0) * 0.9;
+}
+
+vec3 shield(vec2 p, float t) {
+  vec2 g = p * 13.0; vec2 s = vec2(1.0, 1.7320508);
+  vec2 a = (fract(g / s) - 0.5) * s; vec2 b = (fract(g / s + 0.5) - 0.5) * s;
+  vec2 q = dot(a, a) < dot(b, b) ? a : b; vec2 id = g - q; vec2 o = id / 13.0;
+  float r = length(o - M[0].xy); float hot = exp(-r * r * 38.0) * (0.75 + 0.25 * M[0].z); float trail = 0.0;
+  for (int k = 1; k < 16; k++) { vec2 d = o - M[k].xy; trail = max(trail, fade(M[k].z) * exp(-dot(d, d) * 150.0)); }
+  float pulse = exp(-abs(r - fract(t * 0.22) * 1.3) * 22.0) * 0.3 * (1.0 - fract(t * 0.22));
+  float e = clamp(hot + trail * 0.7 + pulse, 0.0, 1.0); float d = 0.5 - hexa(q); float gap = 0.03 + 0.09 * e;
+  vec3 tint = mix(C2, C1, clamp(e * 1.4, 0.0, 1.0));
+  vec3 c = C0 + tint * smoothstep(gap, gap + 0.02, d) * (0.05 + 0.03 * hash2(floor(id * 4.0 + 0.5)) + e * 0.6);
+  c += tint * smoothstep(0.035, 0.0, abs(d - gap)) * (0.12 + e);
+  return c + C3 * hot * hot * smoothstep(gap, 0.42, d) * 0.7;
+}
+
+vec3 magnet(vec2 p, float t) {
+  vec2 g = p * 17.0; vec2 o = (floor(g) + 0.5) / 17.0; vec2 f = fract(g) - 0.5; vec2 v = M[0].xy - o; float r = length(v);
+  float pull = exp(-r * 3.2); float calm = fbm(o * 1.6 + vec2(t * 0.05, 0.0)) * 9.0;
+  vec2 u = v / (r + 0.001) * (pull * 2.0 + 0.12) + vec2(cos(calm), sin(calm)) * 0.35; u = u / (length(u) + 0.001);
+  float trail = 0.0;
+  for (int k = 1; k < 16; k++) { vec2 d = o - M[k].xy; trail = max(trail, fade(M[k].z) * exp(-dot(d, d) * 90.0)); }
+  float e = clamp(pull * 0.9 + trail * 0.6, 0.0, 1.0); float len = 0.16 + 0.24 * e;
+  float x = dot(f, u); float y = abs(f.x * u.y - f.y * u.x); float d = length(vec2(max(abs(x) - len, 0.0), y));
+  float w = 0.025 + 0.05 * e; float body = smoothstep(w + 0.035, w, d); float tip = smoothstep(0.0, len, x);
+  vec3 tint = mix(C2, C1, clamp(e * 1.5, 0.0, 1.0));
+  return C0 + tint * pull * pull * 0.12 + mix(tint, C3, tip * e) * body * (0.22 + 0.85 * e);
+}
+
+vec3 blackhole(vec2 p, float t) {
+  vec2 d = p - M[0].xy; float r = length(d) + 0.0001;
+  vec2 q = p - d / (r * r) * 0.011; float n = fbm(q * 2.3 + 4.0);
+  vec3 c = C0 + mix(C2, C1, n) * n * n * 0.42 + C3 * (stars(q, t) + 0.6 * stars(q * 1.9 + 3.0, t));
+  c = c * smoothstep(0.085, 0.2, r) + C1 * 0.1 * exp(-r * 5.0);
+  vec2 e = rotate2(d, 0.35); e = vec2(e.x, e.y * 3.4); float re = length(e); vec2 m = rotate2(e, t * 1.1 + 0.05 / re);
+  float disk = smoothstep(0.115, 0.15, re) * exp(-max(re - 0.15, 0.0) * 13.0) * (0.35 + 1.3 * vnoise(m * 26.0) * vnoise(m * 11.0 + 5.0) * 1.8);
+  vec3 glow = mix(C1, C3, exp(-max(re - 0.13, 0.0) * 22.0)) * disk * (1.0 + 0.55 * e.x / re) * 1.25;
+  float hole = smoothstep(0.074, 0.07, r); float front = smoothstep(0.01, -0.01, e.y);
+  c = mix(c + glow, glow * front, hole);
+  return c + C3 * exp(-abs(r - 0.075) * 190.0) * (0.75 + 0.4 * M[0].z);
+}
+
+vec3 storm(vec2 p, float t) {
+  vec2 m = M[0].xy; vec2 d = p - m; float r = length(d);
+  vec3 c = C0 + C2 * fbm(p * 2.2 + vec2(t * 0.06, 0.0)) * 0.2 + C1 * 0.16 * exp(-r * 4.5);
+  for (int k = 0; k < 6; k++) {
+    float q = float(k); float beat = floor(t * 1.4 + q * 0.37); float ang = q * 1.0472 + hash1(beat + q * 7.0) * 1.1;
+    vec2 b = m + vec2(cos(ang), sin(ang)) * (0.35 + 0.45 * hash1(beat * 3.0 + q)); vec2 v = b - m; float l = length(v); vec2 u = v / l;
+    float h = dot(d, u) / l; float y = d.x * u.y - d.y * u.x; float s = clamp(h, 0.0, 1.0);
+    float off = (vnoise(vec2(s * 5.0 + q * 9.0, t * 5.0)) - 0.5) * 0.2 + (vnoise(vec2(s * 21.0 + q * 5.0, t * 11.0)) - 0.5) * 0.06;
+    float dist = length(vec2((h - s) * l, y - off * sin(s * 3.14159)));
+    float life = fract(t * 1.4 + q * 0.37); float on = (1.0 - life) * (0.45 + 0.55 * step(0.35, hash1(floor(t * 18.0) + q * 3.0))) * (0.6 + 0.6 * M[0].z);
+    c += mix(C1, C2, hash1(q + 3.0)) * 0.0034 / (dist + 0.0025) * on * (1.0 - s * 0.7) * 0.62 + C3 * smoothstep(0.004, 0.0005, dist) * on * (1.0 - s);
+  }
+  return c + mix(C1, C3, 0.5) * 0.009 / (r + 0.008);
+}
+
+vec3 comet(vec2 p, float t) {
+  vec3 c = C0 + C2 * 0.12 * fbm(p * 2.0 + M[0].xy * 0.3) + C3 * (stars(p + M[0].xy * 0.05, t) * 0.7 + stars(p * 1.8 + M[0].xy * 0.16 + 5.0, t) * 0.45);
+  float body = 0.0; float haze = 0.0; float warm = 0.0;
+  for (int k = 0; k < 15; k++) {
+    vec2 a = M[k].xy; vec2 v = M[k + 1].xy - a; vec2 u = p - a; float h = clamp(dot(u, v) / (dot(v, v) + 0.00001), 0.0, 1.0);
+    float a0 = k == 0 ? 0.0 : M[k].z; float w = fade(mix(a0, M[k + 1].z, h)); float d = length(u - v * h);
+    float b = smoothstep(0.03 * w + 0.002, 0.0, d) * w; body = max(body, b); haze = max(haze, w * w * exp(-d * 17.0)); warm = max(warm, w * b);
+  }
+  float grain = 0.55 + 0.9 * vnoise(p * 34.0 - vec2(0.0, t * 1.5)); float r = length(p - M[0].xy);
+  c += mix(C2, C1, clamp(haze * 1.3, 0.0, 1.0)) * haze * 0.55 * grain + mix(C1, C3, warm) * body;
+  c += C1 * 0.13 * (0.5 + 0.5 * sin(t * 2.0)) * smoothstep(0.004, 0.0, abs(r - 0.075)) + C3 * 0.0045 / (r + 0.006);
+  return c;
+}

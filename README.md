@@ -2,7 +2,8 @@
 
 Lightweight animated wallpapers for Windows 11, one per screen.
 
-- 168 built-in wallpapers: 14 scenes drawn in real time by the GPU, in 12 palettes.
+- 240 built-in wallpapers: 20 scenes drawn in real time by the GPU, in 12 palettes. Six of them react to the mouse.
+- Widgets for each screen: clock, CPU and RAM, and the music playing. Drag them on the panel to place them.
 - Your own videos, decoded by the GPU with Media Foundation.
 - A panel with a map of your screens, a library, favorites and per-screen settings.
 - Automatic rotation between favorites.
@@ -24,8 +25,8 @@ Files with "vertical" in their name go to portrait screens by default.
 ## Adding a scene
 
 1. Write a `vec3 name(vec2 p, float t)` function in `assets/scenes.txt`, using the colors `C0` to `C3`.
-2. Add it to `assets/scenes.json` with its name, its title and its drawing resolution in % (lower it for heavy
-   scenes). New palettes go in the same file.
+2. Add it to `assets/scenes.json` with its name, its title, its drawing resolution in % (lower it for heavy
+   scenes) and whether it reacts to the mouse (array `M`). New palettes go in the same file.
 3. Add the Spanish title to `panel/i18n.js`.
 
 The code must be valid as both GLSL (panel) and HLSL (desktop): for example, no single-value `vec3(1.0)`.
@@ -39,6 +40,7 @@ The code must be valid as both GLSL (panel) and HLSL (desktop): for example, no 
 | `src/system.rs` | Screens, windows covering the desktop, power |
 | `src/wallpaper.rs` | Draws videos and scenes behind the icons |
 | `src/scenes.rs` | Real-time scenes |
+| `src/widgets.rs` | Clock, system and music widgets |
 | `src/library.rs` | Video folder and saved configuration |
 | `src/tray.rs` | Notification area icon |
 | `src/panel.rs`, `panel/` | Settings window (WebView2, separate process) |

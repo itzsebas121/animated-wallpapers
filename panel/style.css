@@ -44,6 +44,18 @@ main { display: grid; grid-template-rows: minmax(240px, 1.15fr) minmax(200px, 1f
 .screen .caption b { font-weight: 600; color: var(--text); margin-right: 6px; }
 .screen .empty { position: absolute; inset: 0; display: grid; place-content: center; color: #8d8c85; font-size: 12px; }
 
+/* Widgets: same measures as `paint` in src/widgets.rs */
+.widget { position: absolute; transform-origin: 0 0; color: #fff; cursor: grab; touch-action: none; white-space: nowrap; font: 26px/1.33 "Segoe UI Variable Display", "Segoe UI", sans-serif; text-shadow: 0 1px 3px #0008; }
+.widget:active { cursor: grabbing; }
+.widget:hover { outline: 6px solid #fff8; outline-offset: 10px; }
+.widget b, .widget span { display: block; padding: 0 4px; overflow: hidden; text-overflow: ellipsis; }
+.widget.clock b { font-size: 108px; font-weight: 350; line-height: 132px; font-variant-numeric: normal; }
+.widget.music b { font-size: 25px; font-weight: 600; line-height: 35px; }
+.widget.music span { font-size: 19px; }
+.widget .meter { display: grid; grid-template-columns: 1fr auto; height: 46px; font-size: 20px; line-height: 32px; text-align: left; }
+.widget .meter b { font-weight: 600; }
+.widget .meter i { grid-column: 1 / 3; height: 3px; margin: 3px 4px 0; background: linear-gradient(#fff, #fff) 0 / var(--n) 100% no-repeat #ffffff4d; }
+
 /* Library */
 #library { display: flex; flex-direction: column; min-height: 0; border-top: 1px solid var(--line); }
 #library header { display: flex; align-items: center; gap: 16px; padding: 10px 24px 4px; min-height: 46px; }
@@ -71,6 +83,9 @@ main { display: grid; grid-template-rows: minmax(240px, 1.15fr) minmax(200px, 1f
 #colors { display: flex; align-items: center; gap: 8px; }
 #colors .all { color: var(--muted); margin-right: 4px; }
 #colors .all[aria-checked=true] { color: var(--text); box-shadow: 0 2px var(--accent); }
+.chip { color: var(--muted); border: 1px solid var(--line); border-radius: 3px; padding: 2px 9px 3px; margin-right: 18px; }
+.chip:hover { color: var(--text); }
+.chip[aria-pressed=true] { color: var(--background); background: var(--text); border-color: var(--text); }
 .swatch { width: 26px; height: 16px; border-radius: 2px; }
 .swatch[aria-checked=true] { outline: 2px solid var(--text); outline-offset: 2px; }
 @media (hover: hover) {
@@ -113,3 +128,6 @@ footer { margin-top: auto; border-top: 1px solid var(--line); padding: 10px 20px
 #notice.show { opacity: 1; transform: none; }
 @media (prefers-reduced-motion: reduce) { * { transition-duration: 0s !important; } }
 .broken { border-left: 2px solid #d0704a; padding-left: 10px; margin-top: 8px; }
+#details .group { margin-top: 20px; }
+#details .nested { margin: 0 0 8px; }
+.hint { color: var(--muted); font-size: 12px; margin-top: 4px; }

@@ -1,5 +1,6 @@
 //! Wallpapers drawn in real time by the GPU, with no video files.
 //! The same `assets/scenes.txt` code is used here (HLSL) and in the panel (GLSL).
+use crate::logic::Pointer;
 use serde::Deserialize;
 use windows::core::{s, Error, Interface, Result, HSTRING, PCSTR};
 use windows::Win32::Foundation::E_INVALIDARG;
@@ -14,7 +15,7 @@ const PRELUDE: &str = "
 #define vec3 float3
 #define mix lerp
 #define fract frac
-cbuffer Uniforms : register(b0) { float2 R; float T; float padding; float4 K0; float4 K1; float4 K2; float4 K3; }
+cbuffer Uniforms : register(b0) { float2 R; float T; float padding; float4 K0; float4 K1; float4 K2; float4 K3; float4 M[16]; }
 #define C0 K0.rgb
 #define C1 K1.rgb
 #define C2 K2.rgb
@@ -23,8 +24,8 @@ cbuffer Uniforms : register(b0) { float2 R; float T; float padding; float4 K0; f
 
 #[derive(Deserialize)]
 struct Catalog {
-    /// Name, title and drawing resolution as a % of the screen.
-    scenes: Vec<(String, String, i32)>,
+    /// Name, title, drawing resolution as a % of the screen, and whether it reacts to the mouse.
+    scenes: Vec<(String, String, i32, bool)>,
     palettes: Vec<[String; 6]>,
 }
 
@@ -35,6 +36,7 @@ struct Uniforms {
     time: f32,
     padding: f32,
     colors: [[f32; 4]; 4],
+    pointer: [[f32; 4]; 16],
 }
 
 pub struct Scene {
@@ -43,6 +45,7 @@ pub struct Scene {
     data: ID3D11Buffer,
     colors: [[f32; 4]; 4],
     scale: i32,
+    pub reactive: bool,
 }
 
 fn color(h: &str) -> [f32; 4] {
@@ -95,7 +98,7 @@ impl Scene {
     pub fn new(d3d: &ID3D11Device, id: &str, palette: &str) -> Result<Self> {
         let l: Catalog = serde_json::from_str(LIST).map_err(|_| Error::from(E_INVALIDARG))?;
         let p = l.palettes.iter().find(|p| p[0] == palette).ok_or(E_INVALIDARG)?;
-        let scale = l.scenes.iter().find(|e| e.0 == id).ok_or(E_INVALIDARG)?.2;
+        let &(_, _, scale, reactive) = l.scenes.iter().find(|e| e.0 == id).ok_or(E_INVALIDARG)?;
         let v = compile(
             "float4 entry(uint i : SV_VertexID) : SV_Position { float2 v = float2((i << 1) & 2, i & 2); return float4(v * float2(2, -2) + float2(-1, 1), 0, 1); }",
             s!("entry"),
@@ -120,6 +123,7 @@ impl Scene {
             data: data.ok_or(E_INVALIDARG)?,
             colors: [color(&p[2]), color(&p[3]), color(&p[4]), color(&p[5])],
             scale,
+            reactive,
         })
     }
 
@@ -128,12 +132,25 @@ impl Scene {
         ((width * self.scale / 100).max(1), (height * self.scale / 100).max(1))
     }
 
-    pub fn draw(&self, d3d: &ID3D11Device, canvas: &ID3D11Texture2D, (w, h): (i32, i32), t: f64) -> Result<()> {
+    pub fn draw(
+        &self,
+        d3d: &ID3D11Device,
+        canvas: &ID3D11Texture2D,
+        (w, h): (i32, i32),
+        t: f64,
+        pointer: &Pointer,
+    ) -> Result<()> {
         unsafe {
             let c = d3d.GetImmediateContext()?;
             let mut v = None;
             d3d.CreateRenderTargetView(&canvas.cast::<ID3D11Resource>()?, None, Some(&mut v))?;
-            let d = Uniforms { size: [w as f32, h as f32], time: t as f32, padding: 0.0, colors: self.colors };
+            let d = Uniforms {
+                size: [w as f32, h as f32],
+                time: t as f32,
+                padding: 0.0,
+                colors: self.colors,
+                pointer: pointer.data,
+            };
             c.UpdateSubresource(&self.data, 0, None, &d as *const _ as *const _, 0, 0);
             c.OMSetRenderTargets(Some(&[v]), None);
             c.RSSetViewports(Some(&[D3D11_VIEWPORT { Width: w as f32, Height: h as f32, MaxDepth: 1.0, ..Default::default() }]));
@@ -155,7 +172,7 @@ mod tests {
     #[test]
     fn every_scene_compiles() {
         let l: Catalog = serde_json::from_str(LIST).unwrap();
-        assert_eq!((l.scenes.len(), l.palettes.len()), (14, 12));
+        assert_eq!((l.scenes.len(), l.palettes.len()), (20, 12));
         for e in &l.scenes {
             assert!((25..=100).contains(&e.2));
             if let Err(x) = pixel(&e.0) {

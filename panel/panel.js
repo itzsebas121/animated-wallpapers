@@ -1,4 +1,4 @@
-import { createPainter } from './scenes.js';
+import { createPainter, Pointer } from './scenes.js';
 import { lang, tr, translatePage } from './i18n.js';
 const $ = (s) => document.querySelector(s);
 const create = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
@@ -6,7 +6,7 @@ const send = (order, data = {}) => window.ipc ? window.ipc.postMessage(JSON.stri
 
 translatePage();
 let E = { screens: [], videos: [], general: {}, running: false };
-let selected = null, tab = 'scenes', filter = 'all', color = 'all', dragged = null, hovered = null;
+let selected = null, tab = 'scenes', filter = 'all', color = 'all', dragged = null, hovered = null, reactive = false, moving = null;
 let painter = null, scenes = [];
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const ratios = new Map(); // path -> width / height
@@ -38,7 +38,18 @@ function player(v, animate) {
 
 /* ---- scenes ---- */
 const inView = new IntersectionObserver((l) => { for (const e of l) if (e.isIntersecting) { draw(e.target, 14); inView.unobserve(e.target); } }, { root: $('#list'), rootMargin: '160px' });
-const draw = (c, t) => { try { painter.paint(c, c.dataset.path, t); } catch (e) { console.error(e); } };
+const draw = (c, t, pointer) => { try { painter.paint(c, c.dataset.path, t, pointer); } catch (e) { console.error(e); } };
+const mouse = { x: -1, y: -1 };
+addEventListener('pointermove', (e) => { mouse.x = e.clientX; mouse.y = e.clientY; });
+/** The real mouse while it is over a preview; otherwise nothing, and the preview moves on its own. */
+function pointerOver(c, dt) {
+  const r = c.getBoundingClientRect(), x = mouse.x - r.left, y = mouse.y - r.top;
+  if (x < 0 || y < 0 || x > r.width || y > r.height) return void (c.pointer = null);
+  const side = Math.min(r.width, r.height);
+  c.pointer ??= new Pointer();
+  c.pointer.step((x - r.width / 2) / side, (r.height / 2 - y) / side, dt);
+  return c.pointer;
+}
 function canvas(v, w, h) {
   const c = create('canvas'); c.dataset.path = v.path; c.width = Math.round(w); c.height = Math.round(h); return c;
 }
@@ -46,12 +57,13 @@ let previous = 0;
 function animate(t) {
   requestAnimationFrame(animate);
   if (!painter || document.hidden || t - previous < 32) return;
+  const dt = Math.min((t - previous) / 1000, 0.1);
   previous = t;
-  if (hovered) draw(hovered, 14 + t / 1000);
+  if (hovered) draw(hovered, 14 + t / 1000, pointerOver(hovered, dt));
   if (reducedMotion.matches) return;
   for (const p of E.screens) {
     const c = nodes.get(p.id)?.querySelector('canvas');
-    if (c && p.enabled) draw(c, 14 + (t / 1000) * (p.speed / 100));
+    if (c && p.enabled) draw(c, 14 + (t / 1000) * (p.speed / 100), pointerOver(c, dt));
   }
 }
 
@@ -96,13 +108,58 @@ function paintMap() {
       const c = im.querySelector('canvas'); if (c) draw(c, 14);
     }
     const e = im.querySelector('video'); if (e) applyFit(e, p);
+    if (!moving) paintWidgets(im, p);
+  }
+}
+
+/* ---- widgets ---- */
+const WIDGETS = { // Sizes on a 1080p screen, as in `Widget::place` in src/logic.rs.
+  clock: { title: 'Clock', size: [460, 176], start: { x: 100, y: 0 } },
+  system: { title: 'CPU and RAM', size: [300, 92], start: { x: 100, y: 100 } },
+  music: { title: 'Music playing', size: [420, 70], start: { x: 50, y: 100 } },
+};
+function widgetBody(kind) {
+  const now = new Date(), text = (t, x) => create(t, '', x);
+  if (kind === 'clock') return [
+    text('b', now.toLocaleTimeString(lang, { hour: 'numeric', minute: '2-digit' }).replace(/\s?[ap]\.?\s?m\.?/i, '')),
+    text('span', now.toLocaleDateString(lang, { weekday: 'long', month: 'long', day: 'numeric' }))];
+  if (kind === 'music') return [text('b', tr('Song title')), text('span', tr('Artist'))];
+  return [['CPU', 18], ['RAM', 46]].map(([name, n]) => {
+    const r = create('div', 'meter'), bar = create('i'); bar.style.setProperty('--n', n + '%');
+    r.append(text('span', name), text('b', n + '%'), bar); return r;
+  });
+}
+function placeWidget(n, w, im) {
+  const unit = Math.min(im.clientWidth, im.clientHeight) / 1080, k = unit * w.size / 100, [bw, bh] = WIDGETS[w.kind].size, margin = 64 * unit;
+  const free = (total, own) => Math.max(total - own * k - 2 * margin, 0);
+  const fx = free(im.clientWidth, bw), fy = free(im.clientHeight, bh);
+  Object.assign(n.style, { width: bw + 'px', height: bh + 'px', left: margin + fx * w.x / 100 + 'px', top: margin + fy * w.y / 100 + 'px', transform: `scale(${k})`, textAlign: w.x < 34 ? 'left' : w.x < 67 ? 'center' : 'right' });
+  return { fx, fy };
+}
+function paintWidgets(im, p) {
+  for (const n of im.querySelectorAll('.widget')) n.remove();
+  for (const w of p.widgets || []) {
+    const n = create('span', `widget ${w.kind}`); n.title = tr('Drag to move'); n.append(...widgetBody(w.kind)); im.append(n);
+    placeWidget(n, w, im);
+    n.onpointerdown = (e) => {
+      if (e.button) return;
+      n.setPointerCapture(e.pointerId); moving = { x: e.clientX, y: e.clientY, wx: w.x, wy: w.y };
+      if (selected !== p.id) { selected = p.id; paint(); }
+    };
+    n.onpointermove = (e) => {
+      if (!moving) return;
+      const { fx, fy } = placeWidget(n, w, im);
+      const at = (from, by, room) => { const v = Math.min(100, Math.max(0, from + (room ? by / room * 100 : 0))); const snap = [0, 50, 100].find((s) => Math.abs(s - v) < 4); return Math.round(snap ?? v); };
+      w.x = at(moving.wx, e.clientX - moving.x, fx); w.y = at(moving.wy, e.clientY - moving.y, fy); placeWidget(n, w, im);
+    };
+    n.onpointerup = n.onpointercancel = () => { if (!moving) return; const { wx, wy } = moving; moving = null; if (wx !== w.x || wy !== w.y) save(); };
   }
 }
 
 /* ---- library ---- */
 function paintList() {
   const fav = E.general.favorites || [];
-  const list = $('#list'), vis = tab === 'scenes' ? scenes.filter((v) => color === 'all' || v.palette === color)
+  const list = $('#list'), vis = tab === 'scenes' ? scenes.filter((v) => (color === 'all' || v.palette === color) && (!reactive || v.reactive))
     : tab === 'favorites' ? fav.map(video).filter(Boolean)
     : E.videos.filter((v) => { const m = ratios.get(v.path); return filter === 'all' || !m || (filter === 'v') === (m < 1); });
   const old = new Map([...list.querySelectorAll('.clip')].map((n) => [n.dataset.r, n]));
@@ -132,6 +189,7 @@ function paintList() {
   if (!vis.length) list.append(create('p', 'nothing', tab === 'favorites' ? tr('Mark the wallpapers you like with ★. They will appear here and can change on their own.') : E.videos.length ? tr('No videos with this orientation.') : tr('Add your .mp4 videos and they will appear here. Then click one or drag it onto a screen.')));
   for (const b of $('#filter').children) b.setAttribute('aria-checked', b.dataset.v === filter);
   for (const b of $('#colors').children) b.setAttribute('aria-checked', b.dataset.v === color);
+  $('#reactive').setAttribute('aria-pressed', reactive); $('#reactive').hidden = tab !== 'scenes';
   for (const b of $('#tabs').children) b.setAttribute('aria-checked', b.dataset.v === tab);
   $('#filter').hidden = tab !== 'videos'; $('#colors').hidden = tab !== 'scenes';
   $('#sub').hidden = tab === 'favorites'; $('#add').hidden = $('#folder').hidden = tab !== 'videos';
@@ -158,13 +216,16 @@ function slider(title, min, max, step, value, format, onChange) {
   r.oninput = () => { o.textContent = format(+r.value); p(); onChange(+r.value); paintMap(); saveSoon(); };
   c.append(create('h3', '', title), o); d.append(c, r); return d;
 }
+function toggle(text, on, onChange) {
+  const row = create('label', 'row'), sw = create('input'); sw.type = 'checkbox'; sw.checked = on;
+  sw.onchange = () => onChange(sw.checked);
+  row.append(create('span', '', text), sw); return row;
+}
 function paintDetails() {
   const f = $('#details'), p = current(); if (!p) return f.replaceChildren();
   if (f.contains(document.activeElement) && document.activeElement.type === 'range') return;
   const v = video(p.video), ratio = ratios.get(p.video), parts = [create('h2', '', `${tr('Screen')} ${p.number}`), create('p', 'path', v ? label(v.name, v.scene) : tr('No wallpaper'))];
-  const row = create('label', 'row'), sw = create('input'); sw.type = 'checkbox'; sw.checked = p.enabled;
-  sw.onchange = () => { p.enabled = sw.checked; paintMap(); save(); };
-  row.append(create('span', '', tr('Animated wallpaper')), sw); parts.push(row);
+  parts.push(toggle(tr('Animated wallpaper'), p.enabled, (on) => { p.enabled = on; paintMap(); save(); }));
   if (v && v.broken) parts.push(create('p', 'broken', tr('Windows cannot play this video. Try an H.264 MP4.')));
   if (v && !v.scene) {
     const d = create('div', 'field'), g = create('div', 'options'); g.setAttribute('role', 'radiogroup'); g.setAttribute('aria-label', tr('Fit'));
@@ -183,6 +244,17 @@ function paintDetails() {
       b.onclick = () => { for (const q of E.screens) q.video = p.video; paint(); save(); }; parts.push(b);
     }
   }
+  p.widgets ??= [];
+  parts.push(create('h3', 'group', tr('Widgets')));
+  for (const [kind, { title, start }] of Object.entries(WIDGETS)) {
+    const w = p.widgets.find((x) => x.kind === kind);
+    parts.push(toggle(tr(title), !!w, (on) => {
+      p.widgets = on ? [...p.widgets, { kind, ...start, size: 100 }] : p.widgets.filter((x) => x.kind !== kind);
+      paint(); save();
+    }));
+    if (w) { const s = slider(tr('Size'), 50, 200, 5, w.size, (n) => n + ' %', (n) => { w.size = n; }); s.classList.add('nested'); parts.push(s); }
+  }
+  if (p.widgets.length) parts.push(create('p', 'hint', tr('Drag them on the screen above to move them.')));
   f.replaceChildren(...parts);
 }
 
@@ -213,6 +285,7 @@ for (const b of $('#rotate').children) b.onclick = () => {
   E.general.rotate = +b.dataset.v; paintGeneral(); save();
   if (E.general.rotate && (E.general.favorites || []).length < 2) notify(tr('Mark at least two favorites with ★ so they can change'));
 };
+$('#reactive').onclick = () => { reactive = !reactive; $('#list').scrollTop = 0; paintList(); };
 $('#add').onclick = () => send('add');
 $('#folder').onclick = () => send('folder');
 $('#engine').onclick = () => send('engine', { start: !E.running });
@@ -226,17 +299,18 @@ try {
   const { scenes: s, palettes: p } = painter;
   for (let j = 0; j < p.length; j++) for (let i = 0; i < s.length; i++) {
     const q = p[(i + j) % p.length];
-    scenes.push({ path: `scene:${s[i][0]}/${q[0]}`, name: sceneName(s[i][1], q[1]), palette: q[0], scene: true });
+    scenes.push({ path: `scene:${s[i][0]}/${q[0]}`, name: sceneName(s[i][1], q[1]), palette: q[0], scene: true, reactive: s[i][3] });
   }
   paintColors();
 } catch (e) { console.error(e); tab = 'videos'; }
 requestAnimationFrame(animate);
+setInterval(paintMap, 20000); // Keeps the clock previews on time.
 send('state');
 
 // Preview in a regular browser, without the app.
 if (!window.ipc) {
   const v = (name) => ({ path: name, name, url: '../tests/' + name });
-  const p = (number, x, width, height, video, primary) => ({ id: 'D' + number, number, x, y: 0, width, height, primary, video, fit: 'fill', position: 50, speed: 100, enabled: true });
+  const p = (number, x, width, height, video, primary) => ({ id: 'D' + number, number, x, y: 0, width, height, primary, video, fit: 'fill', position: 50, speed: 100, enabled: true, widgets: [] });
   window.receive({
     screens: [p(1, -1920, 1920, 1080, 'bars-landscape.mp4'), p(2, 0, 1920, 1080, 'scene:grid/neon', true), p(3, 1920, 900, 1440, 'scene:city/sunset')],
     videos: [v('bars-landscape.mp4'), v('color-vertical.mp4')],

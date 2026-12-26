@@ -15,9 +15,13 @@ const ES = {
   'Fit': 'Ajuste', 'Fill': 'Llenar', 'Contain': 'Completo', 'Stretch': 'Estirar', 'Position': 'Encuadre', 'Center': 'Centro', 'Speed': 'Velocidad',
   'Use on every screen': 'Usar este fondo en todas', 'Running': 'En marcha', 'Stopped': 'Detenido', 'Stop': 'Detener', 'Start': 'Iniciar',
   'Mark at least two favorites with ★ so they can change': 'Marca al menos dos favoritos con ★ para que cambien',
+  'React to the mouse': 'Reaccionan al ratón', 'Widgets': 'Widgets', 'Clock': 'Reloj', 'CPU and RAM': 'CPU y RAM', 'Music playing': 'Música que suena',
+  'Size': 'Tamaño', 'Drag to move': 'Arrastra para mover', 'Drag them on the screen above to move them.': 'Arrástralos sobre la pantalla de arriba para moverlos.',
+  'Song title': 'Título de la canción', 'Artist': 'Artista',
   // Scenes and palettes
   'Grid': 'Rejilla', 'Tunnel': 'Túnel', 'Code': 'Código', 'Warp': 'Salto', 'City': 'Ciudad', 'Strands': 'Cuerdas', 'Honeycomb': 'Panal',
   'Circuit': 'Circuito', 'Aurora': 'Aurora', 'Lava': 'Lava', 'Contours': 'Relieve', 'Constellation': 'Constelación', 'Equalizer': 'Ecualizador', 'Cubes': 'Cubos',
+  'Ripples': 'Ondas', 'Shield': 'Escudo', 'Magnet': 'Imán', 'Black hole': 'Agujero negro', 'Storm': 'Tormenta', 'Comet': 'Cometa',
   'Neon': 'neón', 'Matrix': 'matriz', 'Ember': 'brasa', 'Ice': 'hielo', 'Toxic': 'tóxico', 'Blood': 'sangre', 'Gold': 'oro', 'Abyss': 'abismo',
   'Sunset': 'ocaso', 'Ash': 'ceniza', 'Cherry': 'cereza', 'Cobalt': 'cobalto',
 };
