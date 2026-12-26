@@ -76,7 +76,30 @@ pub enum WidgetKind {
     Music,
 }
 
-/// `x` and `y` go from 0 (left, top) to 100 (right, bottom). `size` is a %.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Align {
+    /// Towards the edge of the screen it is closest to.
+    #[default]
+    Auto,
+    Left,
+    Center,
+    Right,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Hours {
+    /// As set in Windows.
+    #[default]
+    #[serde(rename = "auto")]
+    Auto,
+    #[serde(rename = "12")]
+    H12,
+    #[serde(rename = "24")]
+    H24,
+}
+
+/// `x` and `y` go from 0 (left, top) to 100 (right, bottom). `size` and `opacity` are a %.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Widget {
@@ -84,11 +107,37 @@ pub struct Widget {
     pub x: u32,
     pub y: u32,
     pub size: u32,
+    /// Empty: the default one.
+    pub font: String,
+    /// 0: the default one of each line.
+    pub weight: u32,
+    pub color: String,
+    pub opacity: u32,
+    pub shadow: bool,
+    pub align: Align,
+    /// Second line: the date, the bars or the artist.
+    pub detail: bool,
+    pub hours: Hours,
+    pub seconds: bool,
 }
 
 impl Default for Widget {
     fn default() -> Self {
-        Self { kind: WidgetKind::Clock, x: 100, y: 0, size: 100 }
+        Self {
+            kind: WidgetKind::Clock,
+            x: 100,
+            y: 0,
+            size: 100,
+            font: String::new(),
+            weight: 0,
+            color: "#ffffff".into(),
+            opacity: 100,
+            shadow: true,
+            align: Align::Auto,
+            detail: true,
+            hours: Hours::Auto,
+            seconds: false,
+        }
     }
 }
 
@@ -98,13 +147,182 @@ impl Widget {
         let unit = width.min(height) as f32 / 1080.0;
         let k = unit * self.size.clamp(50, 200) as f32 / 100.0;
         let (w, h) = match self.kind {
-            WidgetKind::Clock => (460.0, 176.0),
+            WidgetKind::Clock => (if self.seconds { 620.0 } else { 460.0 }, 176.0),
             WidgetKind::System => (300.0, 92.0),
             WidgetKind::Music => (420.0, 70.0),
         };
         let (w, h, margin) = ((w * k).round(), (h * k).round(), 64.0 * unit);
         let at = |free: f32, p: u32| (margin + (free - 2.0 * margin).max(0.0) * p.min(100) as f32 / 100.0).round() as i32;
         (at(width as f32 - w, self.x), at(height as f32 - h, self.y), w as i32, h as i32, k)
+    }
+}
+
+/// `#rrggbb` → red, green and blue from 0 to 1.
+pub fn rgb(hex: &str) -> [f32; 3] {
+    let n = u32::from_str_radix(hex.trim_start_matches('#'), 16).unwrap_or(0);
+    [n >> 16 & 255, n >> 8 & 255, n & 255].map(|c| c as f32 / 255.0)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Side {
+    #[default]
+    Bottom,
+    Top,
+    Left,
+    Right,
+}
+
+impl Side {
+    pub fn vertical(self) -> bool {
+        matches!(self, Side::Left | Side::Right)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Effect {
+    None,
+    #[default]
+    Zoom,
+    Lift,
+}
+
+/// An installed app (its id in Windows' own list) or the full path of a file.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DockApp {
+    pub id: String,
+    pub name: String,
+}
+
+/// Lengths are pixels on a 1080p screen; `position`, `opacity`, `zoom` and `radius` are a %.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Dock {
+    pub enabled: bool,
+    /// Empty: the primary screen.
+    pub screen: String,
+    pub side: Side,
+    pub position: u32,
+    pub margin: u32,
+    pub autohide: bool,
+    pub size: u32,
+    pub gap: u32,
+    pub effect: Effect,
+    pub zoom: u32,
+    /// Every icon on a tile of the same shape, as on a phone.
+    pub tiles: bool,
+    pub tile: String,
+    pub names: bool,
+    /// A dot under the apps that are open.
+    pub dots: bool,
+    pub color: String,
+    pub opacity: u32,
+    pub radius: u32,
+    pub outline: bool,
+    pub apps: Vec<DockApp>,
+}
+
+impl Default for Dock {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            screen: String::new(),
+            side: Side::Bottom,
+            position: 50,
+            margin: 12,
+            autohide: false,
+            size: 52,
+            gap: 10,
+            effect: Effect::Zoom,
+            zoom: 150,
+            tiles: true,
+            tile: "#f4f4f2".into(),
+            names: true,
+            dots: true,
+            color: "#16171a".into(),
+            opacity: 55,
+            radius: 36,
+            outline: true,
+            apps: vec![],
+        }
+    }
+}
+
+/// Measures of the dock, in pixels. Along the bar, 0 is where it starts while nothing is zoomed.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct DockShape {
+    pub count: usize,
+    pub size: f32,
+    pub gap: f32,
+    /// Between the icons and the end of the bar.
+    pub padding: f32,
+    pub margin: f32,
+    /// Zoom of the icon under the mouse.
+    pub zoom: f32,
+    /// Pixels of this screen for each one of a 1080p screen.
+    pub unit: f32,
+}
+
+impl Dock {
+    /// Shrinks the icons if they do not fit on the screen.
+    pub fn shape(&self, width: i32, height: i32) -> DockShape {
+        let unit = width.min(height) as f32 / 1080.0;
+        let (size, gap) = (self.size.clamp(24, 96) as f32, self.gap.min(32) as f32);
+        let mut s = DockShape {
+            count: self.apps.len(),
+            size: size * unit,
+            gap: gap * unit,
+            padding: gap.max(9.0) * unit,
+            margin: self.margin.min(80) as f32 * unit,
+            zoom: self.zoom.clamp(100, 220) as f32 / 100.0,
+            unit,
+        };
+        let room = if self.side.vertical() { height } else { width } as f32 - 2.0 * s.margin;
+        let k = (room / s.length()).min(1.0);
+        (s.size, s.gap, s.padding) = (s.size * k, s.gap * k, s.padding * k);
+        s
+    }
+}
+
+impl DockShape {
+    pub fn length(&self) -> f32 {
+        let n = self.count as f32;
+        2.0 * self.padding + n * self.size + (n - 1.0).max(0.0) * self.gap
+    }
+
+    pub fn thickness(&self) -> f32 {
+        self.size + 2.0 * self.padding
+    }
+
+    /// How much longer the bar can get at each end.
+    pub fn growth(&self) -> f32 {
+        (self.zoom - 1.0) * self.size * 3.0
+    }
+
+    /// Center and size of each icon, and where the bar starts and ends, with the mouse at `pointer`.
+    /// Whatever is under the mouse stays under it. `focus` goes from 0 (no zoom) to 1.
+    pub fn arrange(&self, pointer: f32, focus: f32) -> (Vec<(f32, f32)>, f32, f32) {
+        let cell = self.size + self.gap;
+        let first = self.padding - self.gap / 2.0;
+        let (mut at, mut under) = (first, pointer);
+        let mut icons = Vec::with_capacity(self.count);
+        for i in 0..self.count {
+            let rest = first + i as f32 * cell;
+            let far = ((rest + cell / 2.0 - pointer) / (2.6 * cell)).abs().min(1.0);
+            let near = (far * std::f32::consts::FRAC_PI_2).cos().powi(2);
+            let size = self.size * (1.0 + (self.zoom - 1.0) * focus * near);
+            let width = size + self.gap;
+            icons.push((at + width / 2.0, size));
+            if pointer >= rest {
+                under = at + ((pointer - rest) / cell).min(1.0) * width + (pointer - rest - cell).max(0.0);
+            }
+            at += width;
+        }
+        let shift = pointer - under;
+        icons.iter_mut().for_each(|i| i.0 += shift);
+        (icons, shift, at - first + self.padding * 2.0 - self.gap + shift)
     }
 }
 
@@ -172,11 +390,13 @@ pub struct General {
     /// Minutes between wallpaper changes; 0 = never.
     pub rotate: u32,
     pub favorites: Vec<String>,
+    /// Opacity of the Windows taskbar, as a %. At 100 it is left alone.
+    pub taskbar: u32,
 }
 
 impl Default for General {
     fn default() -> Self {
-        Self { game: true, covered: true, battery: true, rotate: 0, favorites: vec![] }
+        Self { game: true, covered: true, battery: true, rotate: 0, favorites: vec![], taskbar: 100 }
     }
 }
 
@@ -185,6 +405,7 @@ impl Default for General {
 pub struct Config {
     pub screens: Vec<ScreenSettings>,
     pub general: General,
+    pub dock: Dock,
 }
 
 impl Config {
@@ -214,6 +435,7 @@ impl Config {
     /// Takes the new values without forgetting screens that are currently unplugged.
     pub fn merge(&mut self, new: Config) {
         self.general = new.general;
+        self.dock = new.dock;
         self.screens.retain(|a| !new.screens.iter().any(|b| b.id == a.id));
         self.screens.extend(new.screens);
     }
@@ -326,14 +548,37 @@ mod tests {
         for (w, h) in [(1920, 1080), (900, 1440)] {
             for kind in [WidgetKind::Clock, WidgetKind::System, WidgetKind::Music] {
                 for (x, y, size) in [(0, 0, 100), (100, 100, 100), (50, 50, 200), (999, 999, 999)] {
-                    let (px, py, pw, ph, k) = Widget { kind, x, y, size }.place(w, h);
+                    let (px, py, pw, ph, k) = Widget { kind, x, y, size, ..Default::default() }.place(w, h);
                     assert!(px >= 0 && py >= 0 && px + pw <= w + 60 && py + ph <= h && k > 0.0);
                 }
             }
         }
         assert_eq!(Widget::default().place(1920, 1080), (1396, 64, 460, 176, 1.0));
         let c = Config::parse(r#"{"screens":[{"id":"D1","widgets":[{"kind":"music","x":10}]}]}"#);
-        assert_eq!(c.screens[0].widgets, [Widget { kind: WidgetKind::Music, x: 10, y: 0, size: 100 }]);
+        assert_eq!(c.screens[0].widgets, [Widget { kind: WidgetKind::Music, x: 10, ..Default::default() }]);
+    }
+
+    #[test]
+    fn dock_grows_around_the_mouse() {
+        let d = Dock { apps: vec![DockApp::default(); 7], ..Default::default() };
+        let s = d.shape(1920, 1080);
+        let (rest, start, end) = s.arrange(200.0, 0.0);
+        assert_eq!((start, end), (0.0, s.length()));
+        assert!(rest.iter().all(|i| i.1 == 52.0) && rest[0].0 == 10.0 + 26.0);
+        for p in 0..=s.length() as i32 {
+            let p = p as f32;
+            let (icons, start, end) = s.arrange(p, 1.0);
+            assert!(icons.windows(2).all(|w| (w[1].0 - w[1].1 / 2.0) - (w[0].0 + w[0].1 / 2.0) > 9.9));
+            assert!(icons[0].0 - icons[0].1 / 2.0 - start > 9.9 && end - icons[6].0 - icons[6].1 / 2.0 > 9.9);
+            assert!(-start < s.growth() && end - s.length() < s.growth());
+            // The icon under the mouse is the same with and without zoom.
+            if let Some(i) = rest.iter().position(|i| (i.0 - p).abs() < 26.0) {
+                assert!((icons[i].0 - p).abs() < icons[i].1 / 2.0 + 1.0, "{p}");
+            }
+        }
+        // Too many apps for a portrait screen: they shrink.
+        let many = Dock { apps: vec![DockApp::default(); 40], ..d }.shape(900, 1440);
+        assert!(many.length() <= 900.0 && many.size > 5.0);
     }
 
     #[test]

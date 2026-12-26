@@ -123,8 +123,8 @@ unsafe fn desktop_layer() -> (HWND, HWND) {
 }
 
 /// Creates a hidden window that covers `area` right below the desktop icons.
-pub unsafe fn layer(area: Rect) -> Result<HWND> {
-    let (parent, _) = desktop_layer();
+unsafe fn layer(area: Rect) -> Result<HWND> {
+    let (parent, icons) = desktop_layer();
     let origin = window_rect(parent);
     let z = area;
     // Black until the first frame arrives. Registering it again does nothing.
@@ -150,14 +150,8 @@ pub unsafe fn layer(area: Rect) -> Result<HWND> {
         GetModuleHandleW(None)?,
         None,
     )?;
-    raise(window);
-    Ok(window)
-}
-
-/// Puts a window right below the icons, above every other layer.
-pub unsafe fn raise(window: HWND) {
-    let (_, icons) = desktop_layer();
     let _ = SetWindowPos(window, icons, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    Ok(window)
 }
 
 pub struct Wallpaper {

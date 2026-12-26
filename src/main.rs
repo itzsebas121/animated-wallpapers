@@ -1,5 +1,8 @@
 #![windows_subsystem = "windows"]
 
+mod apps;
+mod canvas;
+mod dock;
 mod tray;
 mod library;
 mod scenes;
@@ -11,13 +14,16 @@ mod system;
 mod wallpaper;
 mod widgets;
 
+use canvas::Canvas;
+use dock::Dock;
 use i18n::tr;
 use tray::{Action, Notice, Tray};
 use installer::TRAY;
 use logic::{next_favorite, scene, Config};
 use std::io::Write;
 use std::process::Command;
-use std::time::{Duration, Instant};
+use std::rc::Rc;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use wallpaper::{Gpu, Wallpaper};
 use widgets::Widgets;
 use windows::core::w;
@@ -40,6 +46,7 @@ struct App {
     gpu: Gpu,
     wallpapers: Vec<Wallpaper>,
     widgets: Widgets,
+    dock: Dock,
     screens: Vec<system::Screen>,
     config: Config,
     desktop: HWND,
@@ -49,10 +56,12 @@ struct App {
 
 impl App {
     fn new() -> R<Self> {
+        let canvas = Rc::new(Canvas::new()?);
         let mut a = App {
             gpu: Gpu::new()?,
             wallpapers: vec![],
-            widgets: Widgets::new()?,
+            widgets: Widgets::new(canvas.clone()),
+            dock: Dock::new(canvas),
             screens: vec![],
             config: Config::default(),
             desktop: HWND::default(),
@@ -103,6 +112,9 @@ impl App {
         if let Err(e) = self.widgets.set(&self.screens, &settings) {
             log(&format!("widgets: {e}"));
         }
+        if let Err(e) = self.dock.set(&self.screens, &self.config.dock) {
+            log(&format!("dock: {e}"));
+        }
     }
 
     /// Moves every screen to its next favorite and saves it.
@@ -118,8 +130,8 @@ impl App {
                 x.position = 50;
             }
         }
-        let general = c.general.clone();
-        c.merge(Config { screens: a, general });
+        let (general, dock) = (c.general.clone(), c.dock.clone());
+        c.merge(Config { screens: a, general, dock });
         if library::save(&c).is_ok() {
             self.reload();
         }
@@ -142,20 +154,22 @@ impl App {
         {
             self.rebuild();
         }
-        let (covered, game) = system::covered(&self.screens);
+        let covered = system::covered(&self.screens);
         // Widgets stay on time even when the wallpapers are paused.
-        if let Err(e) = self.widgets.tick(&self.screens, &covered) {
+        if let Err(e) = self.widgets.tick(&self.screens, &covered.hidden) {
             log(&format!("widgets: {e}"));
         }
+        self.dock.check(&self.screens, &covered.full, covered.game);
         let g = self.config.general.clone();
-        let all = self.paused || (g.game && game) || (g.battery && system::on_battery());
+        system::set_taskbar_opacity(g.taskbar);
+        let all = self.paused || (g.game && covered.game) || (g.battery && system::on_battery());
         if g.rotate > 0 && !all && self.last_change.elapsed() >= Duration::from_secs(g.rotate as u64 * 60) {
             self.rotate();
         }
         let (gpu, screens) = (&self.gpu, &self.screens);
         self.wallpapers.retain_mut(|f| {
             let i = screens.iter().position(|p| p.name == f.screen.name);
-            let pause = all || (g.covered && i.is_some_and(|i| covered[i]));
+            let pause = all || (g.covered && i.is_some_and(|i| covered.hidden[i]));
             if let Err(e) = f.set_paused(gpu, pause) {
                 log(&format!("{}: {e}", f.video.display()));
             }
@@ -187,11 +201,16 @@ fn run() -> R<()> {
     unsafe { MFStartup(MF_VERSION, MFSTARTUP_FULL)? };
     let tray = Tray::new()?;
     let mut app = App::new()?;
-    let mut last_check: Option<Instant> = None;
+    // On every new second of the clock, so the one on the desktop never skips any.
+    let mut last_check: Option<u64> = None;
     'main: loop {
-        if last_check.is_none_or(|t| t.elapsed() >= Duration::from_secs(1)) {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+        if last_check != Some(now.as_secs()) {
             app.check();
-            last_check = Some(Instant::now());
+            last_check = Some(now.as_secs());
+        }
+        if let Err(e) = app.dock.step() {
+            log(&format!("dock: {e}"));
         }
         let App { wallpapers, gpu, .. } = &mut app;
         for f in wallpapers {
@@ -201,7 +220,8 @@ fn run() -> R<()> {
                 }
             }
         }
-        let wait = if app.wallpapers.iter().any(|f| f.animated()) { 8 } else { 1000 };
+        let next_second = 1002 - now.subsec_millis();
+        let wait = if app.wallpapers.iter().any(|f| f.animated()) { 8 } else { app.dock.wait().min(next_second) };
         unsafe {
             MsgWaitForMultipleObjectsEx(None, wait, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
             let mut m = MSG::default();
@@ -231,6 +251,7 @@ fn run() -> R<()> {
             }
         }
     }
+    system::set_taskbar_opacity(100);
     Ok(())
 }
 

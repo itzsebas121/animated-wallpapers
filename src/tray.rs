@@ -30,7 +30,7 @@ pub const MSG_RELOAD: u32 = WM_APP + 2;
 pub fn notices() -> Vec<Notice> {
     QUEUE.with(|c| std::mem::take(&mut *c.borrow_mut()))
 }
-fn notify(a: Notice) {
+pub fn notify(a: Notice) {
     QUEUE.with(|c| c.borrow_mut().push(a));
 }
 

@@ -1,5 +1,5 @@
 //! Questions for Windows: screens, windows covering the desktop, power, time and load.
-use crate::logic::Rect;
+use crate::logic::{Hours, Rect};
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::*;
 use windows::Win32::Globalization::*;
@@ -79,14 +79,22 @@ pub fn window_rect(h: HWND) -> Rect {
 
 struct Search<'a> {
     screens: &'a [Screen],
-    covered: Vec<bool>,
+    covered: Covered,
     foreground: HWND,
-    game: bool,
 }
 
-/// Which screens are covered, and whether the active window fills a whole screen.
+#[derive(Default)]
+pub struct Covered {
+    /// Screens hidden by a window.
+    pub hidden: Vec<bool>,
+    /// Screens with something in full screen.
+    pub full: Vec<bool>,
+    /// The active window is in full screen: most likely a game.
+    pub game: bool,
+}
+
 /// Only window positions and styles are read; no other process is ever opened.
-pub fn covered(screens: &[Screen]) -> (Vec<bool>, bool) {
+pub fn covered(screens: &[Screen]) -> Covered {
     unsafe extern "system" fn each(h: HWND, l: LPARAM) -> BOOL {
         let b = &mut *(l.0 as *mut Search);
         if !IsWindowVisible(h).as_bool() || IsIconic(h).as_bool() {
@@ -114,24 +122,73 @@ pub fn covered(screens: &[Screen]) -> (Vec<bool>, bool) {
         let has_caption = GetWindowLongW(h, GWL_STYLE) as u32 & WS_CAPTION.0 == WS_CAPTION.0;
         for (i, p) in b.screens.iter().enumerate() {
             if r.covers(&p.work_area) {
-                b.covered[i] = true;
+                b.covered.hidden[i] = true;
             }
-            if h == b.foreground && !has_caption && r.covers(&p.area) {
-                b.game = true;
+            if !has_caption && r.covers(&p.area) {
+                b.covered.full[i] = true;
+                b.covered.game |= h == b.foreground;
             }
         }
         TRUE
     }
     let mut b = Search {
         screens,
-        covered: vec![false; screens.len()],
+        covered: Covered { hidden: vec![false; screens.len()], full: vec![false; screens.len()], game: false },
         foreground: unsafe { GetForegroundWindow() },
-        game: false,
     };
     unsafe {
         let _ = EnumWindows(Some(each), LPARAM(&mut b as *mut _ as isize));
     }
-    (b.covered, b.game)
+    b.covered
+}
+
+fn taskbars() -> Vec<HWND> {
+    let mut v = vec![];
+    for class in [w!("Shell_TrayWnd"), w!("Shell_SecondaryTrayWnd")] {
+        let mut last = HWND::default();
+        while let Ok(h) = unsafe { FindWindowExW(None, last, class, PCWSTR::null()) } {
+            v.push(h);
+            last = h;
+        }
+    }
+    v
+}
+
+/// Pixels of the taskbar that can be seen now at the bottom of a screen.
+pub fn taskbar_height(area: &Rect) -> i32 {
+    let inside = |r: &Rect| r.x >= area.x && r.x < area.x2 && r.y > area.y && r.y < area.y2 && r.width() > r.height();
+    let seen = taskbars().into_iter().map(window_rect).filter(inside).map(|r| area.y2 - r.y).max().unwrap_or(0);
+    // While hidden it leaves a couple of pixels on the screen.
+    if seen > 4 {
+        seen
+    } else {
+        0
+    }
+}
+
+/// Makes the taskbar of every screen see-through, with its icons. 100 puts it back as it was.
+pub fn set_taskbar_opacity(percent: u32) {
+    let alpha = (percent.clamp(20, 100) * 255 / 100) as u8;
+    for h in taskbars() {
+        unsafe {
+            let ex = GetWindowLongW(h, GWL_EXSTYLE);
+            let layered = ex as u32 & WS_EX_LAYERED.0 != 0;
+            let mut now = 255u8;
+            if layered {
+                let _ = GetLayeredWindowAttributes(h, None, Some(&mut now), None);
+            }
+            if now == alpha {
+                continue;
+            }
+            if !layered {
+                SetWindowLongW(h, GWL_EXSTYLE, ex | WS_EX_LAYERED.0 as i32);
+            }
+            let _ = SetLayeredWindowAttributes(h, COLORREF(0), alpha, LWA_ALPHA);
+            if alpha == 255 {
+                SetWindowLongW(h, GWL_EXSTYLE, ex & !(WS_EX_LAYERED.0 as i32));
+            }
+        }
+    }
 }
 
 pub fn cursor() -> (i32, i32) {
@@ -142,11 +199,25 @@ pub fn cursor() -> (i32, i32) {
     (p.x, p.y)
 }
 
-/// The time in the user's format, without seconds or AM/PM.
-pub fn time() -> String {
+/// The time in the user's format, without AM/PM.
+pub fn time(hours: Hours, seconds: bool) -> String {
     let mut b = [0u16; 32];
-    let flags = TIME_FORMAT_FLAGS(TIME_NOSECONDS.0 | TIME_NOTIMEMARKER.0);
-    unsafe { GetTimeFormatEx(PCWSTR::null(), flags, None, PCWSTR::null(), Some(&mut b)) };
+    let (flags, format) = match (hours, seconds) {
+        // A format of its own does not accept flags.
+        (Hours::H12, true) => (TIME_FORMAT_FLAGS(0), w!("h':'mm':'ss")),
+        (Hours::H12, false) => (TIME_FORMAT_FLAGS(0), w!("h':'mm")),
+        _ => {
+            let mut f = TIME_NOTIMEMARKER;
+            if hours == Hours::H24 {
+                f.0 |= TIME_FORCE24HOURFORMAT.0;
+            }
+            if !seconds {
+                f.0 |= TIME_NOSECONDS.0;
+            }
+            (f, PCWSTR::null())
+        }
+    };
+    unsafe { GetTimeFormatEx(PCWSTR::null(), flags, None, format, Some(&mut b)) };
     from_wide(&b).trim().to_string()
 }
 

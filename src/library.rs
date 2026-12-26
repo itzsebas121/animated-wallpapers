@@ -78,11 +78,22 @@ pub fn move_to_trash(name: &str) -> bool {
     unsafe { SHFileOperationW(&mut o) == 0 && !o.fAnyOperationsAborted.as_bool() }
 }
 
-/// Windows dialog to pick one or more videos.
-pub fn pick_files(parent: HWND) -> Vec<PathBuf> {
+pub fn pick_videos(parent: HWND) -> Vec<PathBuf> {
+    let title = tr("Add videos to the library", "Añadir videos a la biblioteca");
+    pick(parent, title, "Videos (MP4, MOV)\0*.mp4;*.m4v;*.mov\0", OFN_ALLOWMULTISELECT)
+}
+
+/// A program, shortcut or any other file for the dock.
+pub fn pick_program(parent: HWND) -> Option<PathBuf> {
+    let title = tr("Add a file to the dock", "Añadir un archivo al dock");
+    // Without following shortcuts: they have their own name and icon.
+    pick(parent, title, "*.*\0*.*\0", OFN_NODEREFERENCELINKS).into_iter().next()
+}
+
+/// Windows dialog to choose files.
+fn pick(parent: HWND, title: &str, filter: &str, flags: OPEN_FILENAME_FLAGS) -> Vec<PathBuf> {
     let mut b = vec![0u16; 32 * 1024];
-    let filter = wide("Videos (MP4, MOV)\0*.mp4;*.m4v;*.mov\0");
-    let title = wide(tr("Add videos to the library", "Añadir videos a la biblioteca"));
+    let (filter, title) = (wide(filter), wide(title));
     let mut o = OPENFILENAMEW {
         lStructSize: std::mem::size_of::<OPENFILENAMEW>() as u32,
         hwndOwner: parent,
@@ -90,7 +101,7 @@ pub fn pick_files(parent: HWND) -> Vec<PathBuf> {
         lpstrFile: PWSTR(b.as_mut_ptr()),
         nMaxFile: b.len() as u32,
         lpstrTitle: PCWSTR(title.as_ptr()),
-        Flags: OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_ALLOWMULTISELECT | OFN_EXPLORER,
+        Flags: OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_EXPLORER | flags,
         ..Default::default()
     };
     if !unsafe { GetOpenFileNameW(&mut o) }.as_bool() {

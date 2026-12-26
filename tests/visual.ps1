@@ -28,13 +28,25 @@ foreach ($scene in 'city/neon', 'grid/neon', 'cubes/ice', 'contours/ember') {
   if ($scene -ne 'contours/ember') { Start-Process $exe '--close' -Wait }
 }
 Start-Process $exe '--close' -Wait
-$widgets = @(@{ kind = 'clock'; x = 100; y = 0 }, @{ kind = 'system'; x = 100; y = 100 })
-$config = @{ screens = @(@{ id = '\\.\DISPLAY1'; video = 'scene:blackhole/ember'; widgets = $widgets }) }
+$widgets = @(@{ kind = 'clock'; x = 100; y = 0; seconds = $true }, @{ kind = 'system'; x = 100; y = 60; color = '#ffd23f'; font = 'Consolas' })
+$apps = 'Microsoft.Windows.Explorer', 'Chrome', 'MSEdge', "$env:WINDIR\System32\notepad.exe", "$env:WINDIR\System32\mspaint.exe" | ForEach-Object { @{ id = $_; name = "App $_".Split('\')[-1] } }
+$dock = @{ enabled = $true; apps = $apps }
+$config = @{ screens = @(@{ id = '\\.\DISPLAY1'; video = 'scene:blackhole/ember'; widgets = $widgets }); dock = $dock; general = @{ taskbar = 60 } }
+function Move-Mouse($x0, $y0, $x1, $y1) {
+  foreach ($i in 0..20) { [Windows.Forms.Cursor]::Position = New-Object Drawing.Point ($x0 + ($x1 - $x0) * $i / 20), ($y0 + ($y1 - $y0) * $i / 20); Start-Sleep -Milliseconds 40 }
+}
 ConvertTo-Json $config -Depth 5 | Set-Content "$data\config.json"
 $player = Start-Process $exe '--run' -PassThru; Start-Sleep 3
-foreach ($i in 0..20) { [Windows.Forms.Cursor]::Position = New-Object Drawing.Point (150 + $i * 8), (600 - $i * 4); Start-Sleep -Milliseconds 60 }
-Start-Sleep 1; Save-Screen '5-mouse-and-widgets'
-$player.Refresh(); "Mouse and widgets: alive=$(-not $player.HasExited) RAM=$([int]($player.WorkingSet64/1MB)) MB"
+Move-Mouse 150 600 310 420; Start-Sleep 1; Save-Screen '5-mouse-and-widgets'
+(New-Object -ComObject Shell.Application).ToggleDesktop(); Start-Sleep 2
+Move-Mouse 310 500 540 682; Start-Sleep 1; Save-Screen '6-dock'
+$cpu = $player.TotalProcessorTime; Start-Sleep 5; $player.Refresh()
+"Widgets and dock: alive=$(-not $player.HasExited) RAM=$([int]($player.WorkingSet64/1MB)) MB CPU=$([int](($player.TotalProcessorTime - $cpu).TotalMilliseconds / 50)) %"
+Get-Content "$data\log.txt" -ErrorAction SilentlyContinue
+$dock.side = 'left'; $dock.autohide = $true; $dock.effect = 'lift'; $dock.tiles = $false; $config.general.taskbar = 100
+ConvertTo-Json $config -Depth 5 | Set-Content "$data\config.json"
+Start-Process $exe '--close' -Wait; $player = Start-Process $exe '--run' -PassThru; Start-Sleep 4; Save-Screen '7-dock-hidden'
+Move-Mouse 200 384 1 384; Move-Mouse 1 384 40 384; Start-Sleep 1; Save-Screen '8-dock-left'
 Get-Content "$data\log.txt" -ErrorAction SilentlyContinue
 $panel = Start-Process $exe '--panel' -PassThru; Start-Sleep 12
 Save-Screen '3-panel'

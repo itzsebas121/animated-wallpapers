@@ -1,12 +1,15 @@
 import { createPainter, Pointer } from './scenes.js';
 import { lang, tr, translatePage } from './i18n.js';
+import { busy, choice, create, percent, slider, toggle } from './controls.js';
+import { paintWidgets, widgetOptions } from './widgets.js';
+import { paintDock, paintDockOn } from './dock.js';
 const $ = (s) => document.querySelector(s);
-const create = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
 const send = (order, data = {}) => window.ipc ? window.ipc.postMessage(JSON.stringify({ order, ...data })) : console.log(order, data);
 
 translatePage();
-let E = { screens: [], videos: [], general: {}, running: false };
-let selected = null, tab = 'scenes', filter = 'all', color = 'all', dragged = null, hovered = null, reactive = false, moving = null;
+let E = { screens: [], videos: [], general: {}, dock: { apps: [] }, running: false };
+let catalog = { apps: [], fonts: [], pinned: [] }, onApps = null;
+let selected = null, tab = 'scenes', filter = 'all', color = 'all', dragged = null, hovered = null, reactive = false;
 let painter = null, scenes = [];
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const ratios = new Map(); // path -> width / height
@@ -15,8 +18,9 @@ const video = (path) => E.videos.find((v) => v.path === path) || scenes.find((v)
 const label = (n, scene) => { if (scene) return n; const s = n.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim(); return s.charAt(0).toUpperCase() + s.slice(1); };
 const current = () => E.screens.find((p) => p.id === selected);
 const sceneName = (scene, palette) => { const s = lang === 'es' ? `${tr(scene)} ${tr(palette)}` : `${palette} ${scene}`; return s.charAt(0).toUpperCase() + s.slice(1).toLowerCase(); };
-const save = () => send('save', { screens: E.screens, general: E.general });
+const save = () => send('save', { screens: E.screens, general: E.general, dock: E.dock });
 let wait; const saveSoon = () => { clearTimeout(wait); wait = setTimeout(save, 250); };
+const live = () => { paintMap(); saveSoon(); }, changed = () => { paint(); save(); };
 
 function notify(t) {
   const a = $('#notice'); a.textContent = t; a.classList.add('show');
@@ -90,9 +94,9 @@ function paintMap() {
     if (!n) {
       n = create('button', 'screen'); n.append(create('span', 'image'), create('span', 'caption'));
       n.onclick = () => { selected = p.id; paint(); };
-      n.ondragover = (e) => { if (dragged) { e.preventDefault(); n.classList.add('target'); } };
+      n.ondragover = (e) => { if (typeof dragged === 'string') { e.preventDefault(); n.classList.add('target'); } };
       n.ondragleave = () => n.classList.remove('target');
-      n.ondrop = (e) => { e.preventDefault(); n.classList.remove('target'); apply(p.id, dragged); };
+      n.ondrop = (e) => { e.preventDefault(); n.classList.remove('target'); if (typeof dragged === 'string') apply(p.id, dragged); };
       nodes.set(p.id, n); map.append(n);
     }
     const i = order.filter((o) => o.x + o.width <= p.x).length;
@@ -108,56 +112,18 @@ function paintMap() {
       const c = im.querySelector('canvas'); if (c) draw(c, 14);
     }
     const e = im.querySelector('video'); if (e) applyFit(e, p);
-    if (!moving) paintWidgets(im, p);
-  }
-}
-
-/* ---- widgets ---- */
-const WIDGETS = { // Sizes on a 1080p screen, as in `Widget::place` in src/logic.rs.
-  clock: { title: 'Clock', size: [460, 176], start: { x: 100, y: 0 } },
-  system: { title: 'CPU and RAM', size: [300, 92], start: { x: 100, y: 100 } },
-  music: { title: 'Music playing', size: [420, 70], start: { x: 50, y: 100 } },
-};
-function widgetBody(kind) {
-  const now = new Date(), text = (t, x) => create(t, '', x);
-  if (kind === 'clock') return [
-    text('b', now.toLocaleTimeString(lang, { hour: 'numeric', minute: '2-digit' }).replace(/\s?[ap]\.?\s?m\.?/i, '')),
-    text('span', now.toLocaleDateString(lang, { weekday: 'long', month: 'long', day: 'numeric' }))];
-  if (kind === 'music') return [text('b', tr('Song title')), text('span', tr('Artist'))];
-  return [['CPU', 18], ['RAM', 46]].map(([name, n]) => {
-    const r = create('div', 'meter'), bar = create('i'); bar.style.setProperty('--n', n + '%');
-    r.append(text('span', name), text('b', n + '%'), bar); return r;
-  });
-}
-function placeWidget(n, w, im) {
-  const unit = Math.min(im.clientWidth, im.clientHeight) / 1080, k = unit * w.size / 100, [bw, bh] = WIDGETS[w.kind].size, margin = 64 * unit;
-  const free = (total, own) => Math.max(total - own * k - 2 * margin, 0);
-  const fx = free(im.clientWidth, bw), fy = free(im.clientHeight, bh);
-  Object.assign(n.style, { width: bw + 'px', height: bh + 'px', left: margin + fx * w.x / 100 + 'px', top: margin + fy * w.y / 100 + 'px', transform: `scale(${k})`, textAlign: w.x < 34 ? 'left' : w.x < 67 ? 'center' : 'right' });
-  return { fx, fy };
-}
-function paintWidgets(im, p) {
-  for (const n of im.querySelectorAll('.widget')) n.remove();
-  for (const w of p.widgets || []) {
-    const n = create('span', `widget ${w.kind}`); n.title = tr('Drag to move'); n.append(...widgetBody(w.kind)); im.append(n);
-    placeWidget(n, w, im);
-    n.onpointerdown = (e) => {
-      if (e.button) return;
-      n.setPointerCapture(e.pointerId); moving = { x: e.clientX, y: e.clientY, wx: w.x, wy: w.y };
-      if (selected !== p.id) { selected = p.id; paint(); }
-    };
-    n.onpointermove = (e) => {
-      if (!moving) return;
-      const { fx, fy } = placeWidget(n, w, im);
-      const at = (from, by, room) => { const v = Math.min(100, Math.max(0, from + (room ? by / room * 100 : 0))); const snap = [0, 50, 100].find((s) => Math.abs(s - v) < 4); return Math.round(snap ?? v); };
-      w.x = at(moving.wx, e.clientX - moving.x, fx); w.y = at(moving.wy, e.clientY - moving.y, fy); placeWidget(n, w, im);
-    };
-    n.onpointerup = n.onpointercancel = () => { if (!moving) return; const { wx, wy } = moving; moving = null; if (wx !== w.x || wy !== w.y) save(); };
+    paintWidgets(im, p, { onSelect: () => { if (selected !== p.id) { selected = p.id; paint(); } }, onMoved: save });
+    paintDockOn(im, p, E.dock, () => { tab = 'dock'; paint(); });
   }
 }
 
 /* ---- library ---- */
 function paintList() {
+  for (const b of $('#tabs').children) b.setAttribute('aria-checked', b.dataset.v === tab);
+  $('#dock').hidden = tab !== 'dock'; $('#list').hidden = tab === 'dock';
+  $('#filter').hidden = tab !== 'videos'; $('#colors').hidden = $('#reactive').hidden = tab !== 'scenes';
+  $('#sub').hidden = tab === 'favorites' || tab === 'dock'; $('#add').hidden = $('#folder').hidden = tab !== 'videos';
+  if (tab === 'dock') return busy($('#dock')) || paintDock($('#dock'), dockHost());
   const fav = E.general.favorites || [];
   const list = $('#list'), vis = tab === 'scenes' ? scenes.filter((v) => (color === 'all' || v.palette === color) && (!reactive || v.reactive))
     : tab === 'favorites' ? fav.map(video).filter(Boolean)
@@ -189,11 +155,18 @@ function paintList() {
   if (!vis.length) list.append(create('p', 'nothing', tab === 'favorites' ? tr('Mark the wallpapers you like with ★. They will appear here and can change on their own.') : E.videos.length ? tr('No videos with this orientation.') : tr('Add your .mp4 videos and they will appear here. Then click one or drag it onto a screen.')));
   for (const b of $('#filter').children) b.setAttribute('aria-checked', b.dataset.v === filter);
   for (const b of $('#colors').children) b.setAttribute('aria-checked', b.dataset.v === color);
-  $('#reactive').setAttribute('aria-pressed', reactive); $('#reactive').hidden = tab !== 'scenes';
-  for (const b of $('#tabs').children) b.setAttribute('aria-checked', b.dataset.v === tab);
-  $('#filter').hidden = tab !== 'videos'; $('#colors').hidden = tab !== 'scenes';
-  $('#sub').hidden = tab === 'favorites'; $('#add').hidden = $('#folder').hidden = tab !== 'videos';
+  $('#reactive').setAttribute('aria-pressed', reactive);
 }
+const dockHost = () => ({
+  dock: E.dock, general: E.general, screens: E.screens, live, changed,
+  dragged: (...a) => { if (a.length) dragged = a[0]; return dragged; },
+  apps: () => catalog.apps, onApps: (f) => { onApps = f; }, pickFile: () => send('file'),
+  // What the taskbar already had, or at least the File Explorer.
+  suggestions: () => {
+    const names = catalog.pinned.map((n) => n.toLowerCase()), found = catalog.apps.filter((a) => names.includes(a.name.toLowerCase()));
+    return found.length ? found.map((a) => ({ ...a })) : [{ id: 'Microsoft.Windows.Explorer', name: tr('File Explorer') }];
+  },
+});
 function toggleFavorite(path) {
   const f = E.general.favorites || [];
   E.general.favorites = f.includes(path) ? f.filter((r) => r !== path) : [...f, path];
@@ -209,52 +182,25 @@ function paintColors() {
 }
 
 /* ---- details of the selected screen ---- */
-function slider(title, min, max, step, value, format, onChange) {
-  const d = create('div', 'field'), c = create('div', 'head'), o = create('output', '', format(value)), r = create('input');
-  Object.assign(r, { type: 'range', min, max, step: step, value: value }); r.setAttribute('aria-label', title);
-  const p = () => r.style.setProperty('--p', ((r.value - min) / (max - min)) * 100 + '%'); p();
-  r.oninput = () => { o.textContent = format(+r.value); p(); onChange(+r.value); paintMap(); saveSoon(); };
-  c.append(create('h3', '', title), o); d.append(c, r); return d;
-}
-function toggle(text, on, onChange) {
-  const row = create('label', 'row'), sw = create('input'); sw.type = 'checkbox'; sw.checked = on;
-  sw.onchange = () => onChange(sw.checked);
-  row.append(create('span', '', text), sw); return row;
-}
 function paintDetails() {
   const f = $('#details'), p = current(); if (!p) return f.replaceChildren();
-  if (f.contains(document.activeElement) && document.activeElement.type === 'range') return;
+  if (busy(f)) return;
   const v = video(p.video), ratio = ratios.get(p.video), parts = [create('h2', '', `${tr('Screen')} ${p.number}`), create('p', 'path', v ? label(v.name, v.scene) : tr('No wallpaper'))];
   parts.push(toggle(tr('Animated wallpaper'), p.enabled, (on) => { p.enabled = on; paintMap(); save(); }));
   if (v && v.broken) parts.push(create('p', 'broken', tr('Windows cannot play this video. Try an H.264 MP4.')));
   if (v && !v.scene) {
-    const d = create('div', 'field'), g = create('div', 'options'); g.setAttribute('role', 'radiogroup'); g.setAttribute('aria-label', tr('Fit'));
-    for (const [k, t] of [['fill', tr('Fill')], ['contain', tr('Contain')], ['stretch', tr('Stretch')]]) {
-      const b = create('button', '', t); b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', p.fit === k);
-      b.onclick = () => { p.fit = k; paint(); save(); }; g.append(b);
-    }
-    d.append(create('h3', '', tr('Fit')), g); parts.push(d);
+    parts.push(choice(tr('Fit'), [['fill', tr('Fill')], ['contain', tr('Contain')], ['stretch', tr('Stretch')]], p.fit, (k) => { p.fit = k; changed(); }));
     if (p.fit === 'fill' && ratio && Math.abs(ratio - p.width / p.height) > 0.02)
-      parts.push(slider(tr('Position'), 0, 100, 1, p.position, (n) => n === 50 ? tr('Center') : n + ' %', (n) => { p.position = n; }));
+      parts.push(slider(tr('Position'), 0, 100, 1, p.position, (n) => n === 50 ? tr('Center') : percent(n), (n) => { p.position = n; live(); }));
   }
   if (v) {
-    parts.push(slider(tr('Speed'), 25, 200, 5, p.speed, (n) => (n / 100).toLocaleString(lang) + '×', (n) => { p.speed = n; }));
+    parts.push(slider(tr('Speed'), 25, 200, 5, p.speed, (n) => (n / 100).toLocaleString(lang) + '×', (n) => { p.speed = n; live(); }));
     if (E.screens.length > 1) {
       const b = create('button', 'link', tr('Use on every screen'));
       b.onclick = () => { for (const q of E.screens) q.video = p.video; paint(); save(); }; parts.push(b);
     }
   }
-  p.widgets ??= [];
-  parts.push(create('h3', 'group', tr('Widgets')));
-  for (const [kind, { title, start }] of Object.entries(WIDGETS)) {
-    const w = p.widgets.find((x) => x.kind === kind);
-    parts.push(toggle(tr(title), !!w, (on) => {
-      p.widgets = on ? [...p.widgets, { kind, ...start, size: 100 }] : p.widgets.filter((x) => x.kind !== kind);
-      paint(); save();
-    }));
-    if (w) { const s = slider(tr('Size'), 50, 200, 5, w.size, (n) => n + ' %', (n) => { w.size = n; }); s.classList.add('nested'); parts.push(s); }
-  }
-  if (p.widgets.length) parts.push(create('p', 'hint', tr('Drag them on the screen above to move them.')));
+  parts.push(...widgetOptions(p, catalog.fonts, live, changed));
   f.replaceChildren(...parts);
 }
 
@@ -278,6 +224,8 @@ window.receive = (e) => {
   paint();
 };
 window.notify = notify;
+window.receiveCatalog = (c) => { catalog = c; onApps?.(); paint(); };
+window.addApp = (a) => { if (!E.dock.apps.some((o) => o.id === a.id)) E.dock.apps.push(a); changed(); };
 for (const i of document.querySelectorAll('[data-g]')) i.onchange = () => { E.general[i.dataset.g] = i.checked; save(); };
 for (const b of $('#filter').children) b.onclick = () => { filter = b.dataset.v; paintList(); };
 for (const b of $('#tabs').children) b.onclick = () => { tab = b.dataset.v; $('#list').scrollTop = 0; paintList(); };
@@ -306,14 +254,18 @@ try {
 requestAnimationFrame(animate);
 setInterval(paintMap, 20000); // Keeps the clock previews on time.
 send('state');
+send('catalog');
 
 // Preview in a regular browser, without the app.
 if (!window.ipc) {
   const v = (name) => ({ path: name, name, url: '../tests/' + name });
   const p = (number, x, width, height, video, primary) => ({ id: 'D' + number, number, x, y: 0, width, height, primary, video, fit: 'fill', position: 50, speed: 100, enabled: true, widgets: [] });
+  const apps = ['Google Chrome', 'Discord', 'File Explorer', 'Spotify', 'Steam', 'Visual Studio Code', 'Settings', 'VALORANT', 'Calculator', 'Notepad'].map((name) => ({ id: name.replaceAll(' ', ''), name }));
+  window.receiveCatalog({ apps, fonts: ['Bahnschrift', 'Cascadia Code', 'Consolas', 'Georgia', 'Impact', 'Segoe Script'], pinned: ['Google Chrome', 'File Explorer', 'Discord', 'Steam', 'Visual Studio Code'] });
   window.receive({
+    dock: { enabled: false, screen: '', side: 'bottom', position: 50, margin: 12, autohide: false, size: 52, gap: 10, effect: 'zoom', zoom: 150, tiles: true, tile: '#f4f4f2', names: true, dots: true, color: '#16171a', opacity: 55, radius: 36, outline: true, apps: [] },
     screens: [p(1, -1920, 1920, 1080, 'bars-landscape.mp4'), p(2, 0, 1920, 1080, 'scene:grid/neon', true), p(3, 1920, 900, 1440, 'scene:city/sunset')],
     videos: [v('bars-landscape.mp4'), v('color-vertical.mp4')],
-    general: { game: true, covered: true, battery: true, autostart: false, rotate: 0, favorites: ['scene:aurora/abyss'] }, running: true, accent: '#506773',
+    general: { game: true, covered: true, battery: true, autostart: false, rotate: 0, favorites: ['scene:aurora/abyss'], taskbar: 100 }, running: true, accent: '#506773',
   });
 }

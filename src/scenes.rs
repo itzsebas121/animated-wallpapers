@@ -1,6 +1,6 @@
 //! Wallpapers drawn in real time by the GPU, with no video files.
 //! The same `assets/scenes.txt` code is used here (HLSL) and in the panel (GLSL).
-use crate::logic::Pointer;
+use crate::logic::{rgb, Pointer};
 use serde::Deserialize;
 use windows::core::{s, Error, Interface, Result, HSTRING, PCSTR};
 use windows::Win32::Foundation::E_INVALIDARG;
@@ -49,8 +49,8 @@ pub struct Scene {
 }
 
 fn color(h: &str) -> [f32; 4] {
-    let n = u32::from_str_radix(h.trim_start_matches('#'), 16).unwrap_or(0);
-    [(n >> 16 & 255) as f32 / 255.0, (n >> 8 & 255) as f32 / 255.0, (n & 255) as f32 / 255.0, 1.0]
+    let [r, g, b] = rgb(h);
+    [r, g, b, 1.0]
 }
 
 fn compile(code: &str, entry: PCSTR, profile: PCSTR) -> Result<Vec<u8>> {

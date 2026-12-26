@@ -2,7 +2,7 @@
 use crate::i18n::{self, tr};
 use crate::installer::{self, PANEL, TRAY};
 use crate::logic::{is_valid_name, byte_range, Config};
-use crate::{tray, library, system};
+use crate::{apps, canvas, library, system, tray};
 use serde_json::{json, Value};
 use std::borrow::Cow;
 use std::io::{Read, Seek, SeekFrom};
@@ -14,6 +14,7 @@ use tao::event_loop::{ControlFlow, EventLoopBuilder};
 use tao::platform::windows::{IconExtWindows, WindowBuilderExtWindows, WindowExtWindows};
 use tao::window::{Icon, WindowBuilder};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use winreg::{enums::HKEY_CURRENT_USER, RegKey};
 use wry::http::{header, Request, Response};
@@ -33,9 +34,16 @@ fn serve(p: &Request<Vec<u8>>) -> Response<Body> {
         "/style.css" => asset("text/css; charset=utf-8", include_str!("../panel/style.css")),
         "/panel.js" => asset("text/javascript; charset=utf-8", include_str!("../panel/panel.js")),
         "/i18n.js" => asset("text/javascript; charset=utf-8", include_str!("../panel/i18n.js")),
+        "/controls.js" => asset("text/javascript; charset=utf-8", include_str!("../panel/controls.js")),
+        "/widgets.js" => asset("text/javascript; charset=utf-8", include_str!("../panel/widgets.js")),
+        "/dock.js" => asset("text/javascript; charset=utf-8", include_str!("../panel/dock.js")),
         "/scenes.js" => asset("text/javascript; charset=utf-8", include_str!("../panel/scenes.js")),
         "/assets/scenes.json" => asset("application/json", include_str!("../assets/scenes.json")),
         "/assets/scenes.txt" => asset("text/plain; charset=utf-8", include_str!("../assets/scenes.txt")),
+        _ if path.starts_with("/icon/") => match apps::icon_file(&decode(&path[6..]), 64) {
+            Ok(f) => Response::builder().header(header::CONTENT_TYPE, "image/bmp").body(Cow::Owned(f)),
+            Err(_) => Response::builder().status(404).body(Cow::Borrowed(&[][..])),
+        },
         _ => match path.strip_prefix("/v/").and_then(|n| chunk(&decode(n), p)) {
             Some(r) => return r,
             None => Response::builder().status(404).body(Cow::Borrowed(&[][..])),
@@ -124,8 +132,19 @@ fn state(mut e: Value) -> Value {
         }
     }
     e["general"] = serde_json::to_value(&c.general).unwrap_or_default();
+    e["dock"] = serde_json::to_value(&c.dock).unwrap_or_default();
     e["general"]["autostart"] = installer::starts_with_windows().into();
     e
+}
+
+/// Installed apps and fonts. Reading them takes a moment, so it is done on another thread.
+fn catalog() -> Value {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+    }
+    let list = apps::installed().unwrap_or_default();
+    let list: Vec<Value> = list.into_iter().map(|(id, name)| json!({ "id": id, "name": name })).collect();
+    json!({ "apps": list, "fonts": canvas::installed_fonts().unwrap_or_default(), "pinned": apps::pinned() })
 }
 
 fn reload_player() {
@@ -154,7 +173,7 @@ fn handle(m: &Value, parent: HWND) -> Result<Option<String>, Box<dyn std::error:
             reload_player();
         }
         "add" => {
-            let v = library::pick_files(parent);
+            let v = library::pick_videos(parent);
             for f in &v {
                 library::import(f)?;
             }
@@ -209,7 +228,7 @@ pub fn open() -> Result<(), Box<dyn std::error::Error>> {
         .with_window_icon(Icon::from_resource(1, None).ok())
         .with_visible(false)
         .build(&event_loop)?;
-    let proxy = event_loop.create_proxy();
+    let (proxy, answers) = (event_loop.create_proxy(), event_loop.create_proxy());
     let mut context = WebContext::new(Some(installer::data_dir().join("panel")));
     let web = WebViewBuilder::with_web_context(&mut context)
         .with_initialization_script(&format!("window.LANG = '{}';", i18n::code()))
@@ -234,7 +253,25 @@ pub fn open() -> Result<(), Box<dyn std::error::Error>> {
                 return;
             }
             Event::UserEvent(t) => {
+                if let Some(script) = t.strip_prefix("js:") {
+                    let _ = web.evaluate_script(script);
+                    return;
+                }
                 let m: Value = serde_json::from_str(&t).unwrap_or_default();
+                if m["order"] == "catalog" {
+                    let answers = answers.clone();
+                    std::thread::spawn(move || {
+                        let _ = answers.send_event(format!("js:receiveCatalog({})", catalog()));
+                    });
+                    return;
+                }
+                if m["order"] == "file" {
+                    if let Some(f) = library::pick_program(parent) {
+                        let name = f.file_stem().unwrap_or_default().to_string_lossy();
+                        let _ = web.evaluate_script(&format!("addApp({})", json!({ "id": f, "name": name })));
+                    }
+                    return;
+                }
                 let notice = handle(&m, parent).unwrap_or_else(|e| Some(format!("{}: {e}", tr("Could not finish", "No se pudo completar"))));
                 if let Some(a) = notice {
                     let _ = web.evaluate_script(&format!("notify({})", json!(a)));
