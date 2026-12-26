@@ -188,6 +188,17 @@ pub enum Effect {
     Lift,
 }
 
+/// When the dock hides past the edge of the screen. Touching the edge with the mouse brings it back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Hide {
+    Never,
+    /// While a window covers the screen.
+    #[default]
+    Covered,
+    Always,
+}
+
 /// An installed app (its id in Windows' own list) or the full path of a file.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -206,7 +217,7 @@ pub struct Dock {
     pub side: Side,
     pub position: u32,
     pub margin: u32,
-    pub autohide: bool,
+    pub hide: Hide,
     pub size: u32,
     pub gap: u32,
     pub effect: Effect,
@@ -232,7 +243,7 @@ impl Default for Dock {
             side: Side::Bottom,
             position: 50,
             margin: 12,
-            autohide: false,
+            hide: Hide::Covered,
             size: 52,
             gap: 10,
             effect: Effect::Zoom,

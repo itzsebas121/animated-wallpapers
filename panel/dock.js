@@ -1,5 +1,5 @@
 // The dock and the taskbar: their options, the list of apps, and the preview on the map.
-import { choice, colorField, create, percent, slider, toggle } from './controls.js';
+import { choice, colorField, create, percent, select, slider, toggle } from './controls.js';
 import { tr } from './i18n.js';
 
 const pixels = (n) => n + ' px';
@@ -80,7 +80,8 @@ export function paintDock(root, host) {
   const where = column(tr('Place'), choice(tr('Edge'), [['bottom', tr('Bottom')], ['top', tr('Top')], ['left', tr('Left')], ['right', tr('Right')]], d.side, set('side')));
   if (screens.length > 1) where.append(choice(tr('Screen'), screens.map((p) => [p.id, p.number]), d.screen || primary, set('screen')));
   where.append(slider(tr('Position'), 0, 100, 1, d.position, (n) => n === 50 ? tr('Center') : percent(n), set('position')),
-    slider(tr('Distance from the edge'), 0, 80, 1, d.margin, pixels, set('margin')), toggle(tr('Hide until the mouse gets close'), d.autohide, set('autohide')));
+    slider(tr('Distance from the edge'), 0, 80, 1, d.margin, pixels, set('margin')),
+    select(tr('Hide'), [['covered', tr('If a window covers the screen')], ['always', tr('Until the mouse gets close')], ['never', tr('Never')]], d.hide, set('hide')));
 
   const look = column(tr('Background'), colorField(tr('Color'), d.color, set('color')), slider(tr('Opacity'), 0, 100, 5, d.opacity, percent, set('opacity')),
     slider(tr('Corners'), 0, 50, 1, d.radius, percent, set('radius')), toggle(tr('Outline'), d.outline, set('outline')));

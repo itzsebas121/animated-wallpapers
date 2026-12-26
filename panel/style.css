@@ -47,6 +47,7 @@ main { display: grid; grid-template-rows: minmax(240px, 1.15fr) minmax(200px, 1f
 /* Widgets: same measures as `paint` in src/widgets.rs */
 .widget { --ink: #fff; position: absolute; transform-origin: 0 0; color: var(--ink); cursor: grab; touch-action: none; white-space: nowrap; font: 26px/1.33 "Segoe UI Variable Display", "Segoe UI", sans-serif; font-weight: var(--weight, 400); text-shadow: 0 1px 3px #0008; }
 .widget.flat { text-shadow: none; }
+.widget.steady { font-variant-numeric: tabular-nums; }
 .widget:active { cursor: grabbing; }
 .widget:hover { outline: 6px solid #fff8; outline-offset: 10px; }
 .widget b, .widget span { display: block; padding: 0 4px; overflow: hidden; text-overflow: ellipsis; }

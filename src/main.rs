@@ -159,7 +159,7 @@ impl App {
         if let Err(e) = self.widgets.tick(&self.screens, &covered.hidden) {
             log(&format!("widgets: {e}"));
         }
-        self.dock.check(&self.screens, &covered.full, covered.game);
+        self.dock.check(&self.screens, &covered);
         let g = self.config.general.clone();
         system::set_taskbar_opacity(g.taskbar);
         let all = self.paused || (g.game && covered.game) || (g.battery && system::on_battery());

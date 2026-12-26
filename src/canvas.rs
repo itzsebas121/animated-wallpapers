@@ -26,6 +26,8 @@ pub struct Style<'a> {
     pub shadow: f32,
     /// Text that does not fit gets smaller instead of ending in an ellipsis.
     pub shrink: bool,
+    /// Every digit takes the same room, so the text does not dance when it changes.
+    pub tabular: bool,
 }
 
 pub struct Canvas {
@@ -190,7 +192,13 @@ impl Canvas {
             let trimming = DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, ..Default::default() };
             format.SetTrimming(&trimming, &ellipsis)?;
         }
-        self.fonts.CreateTextLayout(text, &format, r.right - r.left, r.bottom - r.top)
+        let layout = self.fonts.CreateTextLayout(text, &format, r.right - r.left, r.bottom - r.top)?;
+        if s.tabular {
+            let digits = self.fonts.CreateTypography()?;
+            digits.AddFontFeature(DWRITE_FONT_FEATURE { nameTag: DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES, parameter: 1 })?;
+            layout.SetTypography(&digits, DWRITE_TEXT_RANGE { startPosition: 0, length: text.len() as u32 })?;
+        }
+        Ok(layout)
     }
 
     /// Width of a line of text.

@@ -223,13 +223,21 @@ pub fn time(hours: Hours, seconds: bool) -> String {
 
 /// Weekday, month and day in the user's language and order.
 pub fn date() -> String {
-    const MONTH_DAY: ENUM_DATE_FORMATS_FLAGS = ENUM_DATE_FORMATS_FLAGS(0x80);
-    let part = |flags, format: PCWSTR| {
+    let part = |format: PCWSTR| {
         let mut b = [0u16; 80];
-        unsafe { GetDateFormatEx(PCWSTR::null(), flags, None, format, Some(&mut b), PCWSTR::null()) };
+        unsafe { GetDateFormatEx(PCWSTR::null(), ENUM_DATE_FORMATS_FLAGS(0), None, format, Some(&mut b), PCWSTR::null()) };
         from_wide(&b)
     };
-    format!("{}, {}", part(ENUM_DATE_FORMATS_FLAGS(0), w!("dddd")), part(MONTH_DAY, PCWSTR::null()))
+    let mut order = [0u16; 80];
+    unsafe { GetLocaleInfoEx(PCWSTR::null(), LOCALE_SMONTHDAY, Some(&mut order)) };
+    format!("{}, {}", part(w!("dddd")), part(PCWSTR(order.as_ptr())))
+}
+
+/// Language and region that decide how dates are written, such as "es-EC".
+pub fn locale() -> String {
+    let mut b = [0u16; 85];
+    unsafe { GetUserDefaultLocaleName(&mut b) };
+    from_wide(&b)
 }
 
 /// Memory in use, as a %.

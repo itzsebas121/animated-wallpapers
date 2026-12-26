@@ -157,6 +157,7 @@ fn paint(canvas: &Canvas, w: &Widget, content: &Content, right: f32, k: f32) -> 
         color: color(&w.color, alpha),
         shadow: if w.shadow { k } else { 0.0 },
         shrink: false,
+        tabular: w.seconds,
     };
     match content {
         Content::Clock { time, date } => {

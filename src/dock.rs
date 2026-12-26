@@ -2,8 +2,8 @@
 //! It is only redrawn while something in it moves.
 use crate::apps;
 use crate::canvas::{self, area, color, Canvas, Style};
-use crate::logic::{Dock as Settings, DockShape, Effect, Side};
-use crate::system::{self, Screen};
+use crate::logic::{Dock as Settings, DockShape, Effect, Hide, Side};
+use crate::system::{self, Covered, Screen};
 use crate::tray::{notify, Notice};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -109,6 +109,8 @@ struct Bar {
     last: Instant,
     /// Something is in full screen.
     hidden: bool,
+    /// A window covers the screen.
+    covered: bool,
     moving: bool,
     dirty: bool,
 }
@@ -135,15 +137,20 @@ impl Dock {
     }
 
     /// Once a second: hides it in full screen and finds out which apps are open.
-    pub fn check(&mut self, screens: &[Screen], full: &[bool], game: bool) {
+    pub fn check(&mut self, screens: &[Screen], now: &Covered) {
         let Some(b) = &mut self.bar else { return };
-        let hidden = screens.iter().zip(full).any(|(s, full)| *full && s.name == b.screen.name);
+        let here = |list: &[bool]| screens.iter().zip(list).any(|(s, yes)| *yes && s.name == b.screen.name);
+        let (hidden, covered) = (here(&now.full), here(&now.hidden));
+        if covered != b.covered {
+            b.covered = covered;
+            b.dirty = true;
+        }
         if hidden != b.hidden {
             b.hidden = hidden;
             b.dirty = true;
             let _ = unsafe { ShowWindow(b.window, if hidden { SW_HIDE } else { SW_SHOWNA }) };
         }
-        if b.settings.dots && !hidden && !game {
+        if b.settings.dots && !hidden && !now.game {
             let open = apps::open();
             for i in &mut b.icons {
                 let now = open.iter().any(|w| w.belongs_to(&i.id, &i.program));
@@ -196,6 +203,7 @@ impl Bar {
             left_at: Instant::now(),
             last: Instant::now(),
             hidden: false,
+            covered: false,
             moving: false,
             dirty: true,
         })
@@ -318,9 +326,14 @@ impl Bar {
         if at.is_some() || launching {
             self.left_at = Instant::now();
         }
-        let stay = !self.settings.autohide || self.left_at.elapsed() < Duration::from_millis(450);
+        let hides = match self.settings.hide {
+            Hide::Never => false,
+            Hide::Covered => self.covered,
+            Hide::Always => true,
+        };
+        let stay = !hides || self.left_at.elapsed() < Duration::from_millis(450);
         // Waiting to hide also counts as moving.
-        moving |= self.settings.autohide && stay && at.is_none();
+        moving |= hides && stay && at.is_none();
         moving |= ease(&mut self.shown, stay as u32 as f32, dt, if stay { 16.0 } else { 12.0 });
 
         let s = self.shape;
@@ -430,6 +443,7 @@ impl Bar {
             color: color("#f4f4f2", i.hover),
             shadow: 0.0,
             shrink: false,
+            tabular: false,
         };
         let width = (self.canvas.measure(&i.name, &style)? + 22.0 * u).min(200.0 * u);
         let (d, height) = (d + 12.0 * u, 28.0 * u);

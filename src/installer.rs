@@ -164,8 +164,14 @@ pub fn uninstall(silent: bool) -> R<()> {
     for f in ["config.json", "log.txt"] {
         let _ = std::fs::remove_file(data_dir().join(f));
     }
-    // Cache of the embedded browser used by the panel.
-    let _ = std::fs::remove_dir_all(data_dir().join("panel"));
+    // Cache of the embedded browser used by the panel, which takes a moment to let go of its files.
+    let cache = data_dir().join("panel");
+    for _ in 0..20 {
+        if std::fs::remove_dir_all(&cache).is_ok() || !cache.exists() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
     let _ = std::fs::remove_dir(data_dir());
     let _ = RegKey::predef(HKEY_CURRENT_USER).delete_subkey_all(UNINSTALL_KEY);
     if !silent {

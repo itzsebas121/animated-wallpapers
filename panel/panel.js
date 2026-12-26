@@ -263,7 +263,7 @@ if (!window.ipc) {
   const apps = ['Google Chrome', 'Discord', 'File Explorer', 'Spotify', 'Steam', 'Visual Studio Code', 'Settings', 'VALORANT', 'Calculator', 'Notepad'].map((name) => ({ id: name.replaceAll(' ', ''), name }));
   window.receiveCatalog({ apps, fonts: ['Bahnschrift', 'Cascadia Code', 'Consolas', 'Georgia', 'Impact', 'Segoe Script'], pinned: ['Google Chrome', 'File Explorer', 'Discord', 'Steam', 'Visual Studio Code'] });
   window.receive({
-    dock: { enabled: false, screen: '', side: 'bottom', position: 50, margin: 12, autohide: false, size: 52, gap: 10, effect: 'zoom', zoom: 150, tiles: true, tile: '#f4f4f2', names: true, dots: true, color: '#16171a', opacity: 55, radius: 36, outline: true, apps: [] },
+    dock: { enabled: false, screen: '', side: 'bottom', position: 50, margin: 12, hide: 'covered', size: 52, gap: 10, effect: 'zoom', zoom: 150, tiles: true, tile: '#f4f4f2', names: true, dots: true, color: '#16171a', opacity: 55, radius: 36, outline: true, apps: [] },
     screens: [p(1, -1920, 1920, 1080, 'bars-landscape.mp4'), p(2, 0, 1920, 1080, 'scene:grid/neon', true), p(3, 1920, 900, 1440, 'scene:city/sunset')],
     videos: [v('bars-landscape.mp4'), v('color-vertical.mp4')],
     general: { game: true, covered: true, battery: true, autostart: false, rotate: 0, favorites: ['scene:aurora/abyss'], taskbar: 100 }, running: true, accent: '#506773',

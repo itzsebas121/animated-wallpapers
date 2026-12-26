@@ -9,6 +9,7 @@ const KINDS = {
   music: { title: 'Music playing', detail: 'Artist', size: () => [420, 70], start: { x: 50, y: 100 } },
 };
 const DEFAULT = { size: 100, font: '', weight: 0, color: '#ffffff', opacity: 100, shadow: true, align: 'auto', detail: true, hours: 'auto', seconds: false };
+const locale = window.LOCALE || lang;
 const open = new Set(); // Widgets whose options are unfolded.
 let moving = null;
 
@@ -16,8 +17,8 @@ function body(w) {
   const now = new Date(), text = (t, x) => create(t, '', x);
   if (w.kind === 'clock') {
     const o = { hour: 'numeric', minute: '2-digit', ...(w.seconds && { second: '2-digit' }), ...(w.hours !== 'auto' && { hour12: w.hours === '12' }) };
-    return [text('b', now.toLocaleTimeString(lang, o).replace(/\s?[ap]\.?\s?m\.?/i, '')),
-      text('span', now.toLocaleDateString(lang, { weekday: 'long', month: 'long', day: 'numeric' }))];
+    return [text('b', now.toLocaleTimeString(locale, o).replace(/\s?[ap]\.?\s?m\.?/i, '')),
+      text('span', now.toLocaleDateString(locale, { weekday: 'long', month: 'long', day: 'numeric' }))];
   }
   if (w.kind === 'music') return [text('b', tr('Song title')), text('span', tr('Artist'))];
   return [['CPU', 18], ['RAM', 46]].map(([name, n]) => {
@@ -41,7 +42,7 @@ export function paintWidgets(im, p, { onSelect, onMoved }) {
   for (const n of im.querySelectorAll('.widget')) n.remove();
   for (const w of p.widgets || []) {
     const n = create('span', `widget ${w.kind}`); n.title = tr('Drag to move'); n.append(...body(w)); im.append(n);
-    n.classList.toggle('plain', !w.detail); n.classList.toggle('flat', !w.shadow);
+    n.classList.toggle('plain', !w.detail); n.classList.toggle('flat', !w.shadow); n.classList.toggle('steady', w.seconds);
     n.style.setProperty('--ink', w.color); n.style.opacity = w.opacity / 100;
     if (w.font) n.style.fontFamily = `"${w.font}"`;
     if (w.weight) n.style.setProperty('--weight', w.weight);

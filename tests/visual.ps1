@@ -43,7 +43,7 @@ Move-Mouse 310 500 540 682; Start-Sleep 1; Save-Screen '6-dock'
 $cpu = $player.TotalProcessorTime; Start-Sleep 5; $player.Refresh()
 "Widgets and dock: alive=$(-not $player.HasExited) RAM=$([int]($player.WorkingSet64/1MB)) MB CPU=$([int](($player.TotalProcessorTime - $cpu).TotalMilliseconds / 50)) %"
 Get-Content "$data\log.txt" -ErrorAction SilentlyContinue
-$dock.side = 'left'; $dock.autohide = $true; $dock.effect = 'lift'; $dock.tiles = $false; $config.general.taskbar = 100
+$dock.side = 'left'; $dock.hide = 'always'; $dock.effect = 'lift'; $dock.tiles = $false; $config.general.taskbar = 100
 ConvertTo-Json $config -Depth 5 | Set-Content "$data\config.json"
 Start-Process $exe '--close' -Wait; $player = Start-Process $exe '--run' -PassThru; Start-Sleep 4; Save-Screen '7-dock-hidden'
 Move-Mouse 200 384 1 384; Move-Mouse 1 384 40 384; Start-Sleep 1; Save-Screen '8-dock-left'

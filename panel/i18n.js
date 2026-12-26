@@ -27,7 +27,7 @@ const ES = {
   'Add apps': 'Añadir aplicaciones', 'Icons': 'Iconos', 'Spacing': 'Separación', 'Under the mouse': 'Con el ratón encima', 'Zoom': 'Aumento', 'Lift': 'Elevar', 'Nothing': 'Nada',
   'Same shape for all': 'Todos con la misma forma', 'Color behind them': 'Color detrás', 'Names': 'Nombres', 'Mark open apps': 'Marcar las abiertas',
   'Place': 'Lugar', 'Edge': 'Borde', 'Bottom': 'Abajo', 'Top': 'Arriba', 'Left': 'Izquierda', 'Right': 'Derecha', 'Distance from the edge': 'Distancia al borde',
-  'Hide until the mouse gets close': 'Ocultar hasta acercar el ratón', 'Background': 'Fondo', 'Corners': 'Esquinas', 'Outline': 'Contorno',
+  'Hide': 'Ocultar', 'If a window covers the screen': 'Si una ventana tapa la pantalla', 'Until the mouse gets close': 'Hasta acercar el ratón', 'Background': 'Fondo', 'Corners': 'Esquinas', 'Outline': 'Contorno',
   'Choose a file…': 'Elegir un archivo…', 'Done': 'Listo', 'Search your apps': 'Busca en tus aplicaciones', 'No app with that name.': 'No hay ninguna aplicación con ese nombre.',
   'Reading your apps…': 'Leyendo tus aplicaciones…', 'File Explorer': 'Explorador de archivos',
   // Scenes and palettes

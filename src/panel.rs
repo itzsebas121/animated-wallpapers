@@ -231,7 +231,7 @@ pub fn open() -> Result<(), Box<dyn std::error::Error>> {
     let (proxy, answers) = (event_loop.create_proxy(), event_loop.create_proxy());
     let mut context = WebContext::new(Some(installer::data_dir().join("panel")));
     let web = WebViewBuilder::with_web_context(&mut context)
-        .with_initialization_script(&format!("window.LANG = '{}';", i18n::code()))
+        .with_initialization_script(&format!("window.LANG = '{}'; window.LOCALE = '{}';", i18n::code(), system::locale()))
         .with_custom_protocol("wallpapers".into(), |_, p| serve(&p))
         .with_ipc_handler(move |p: Request<String>| {
             let _ = proxy.send_event(p.into_body());

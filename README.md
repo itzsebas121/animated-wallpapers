@@ -29,7 +29,8 @@ Files with "vertical" in their name go to portrait screens by default.
 
 Both are off until you turn them on in **Dock and taskbar**. A click opens an app or brings its window forward,
 and minimizes it if it was already in front; a middle click opens another window; a right click opens the panel.
-The dock hides while something is in full screen on its screen.
+The dock slides away while a window covers its screen (touch the edge with the mouse to bring it back) and
+disappears while something is in full screen there.
 
 Windows 11 has no setting for a transparent taskbar. The app lowers the opacity of the whole bar, so its icons
 fade too, and puts it back when it closes. Nothing is injected into the Explorer.
