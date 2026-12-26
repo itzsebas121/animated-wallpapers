@@ -10,7 +10,7 @@ pub struct Rect {
 }
 
 impl Rect {
-    pub fn wide(&self) -> i32 {
+    pub fn width(&self) -> i32 {
         self.x2 - self.x
     }
     pub fn height(&self) -> i32 {
