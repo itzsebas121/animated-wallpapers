@@ -82,8 +82,8 @@ pub fn icon(id: &str, size: i32) -> Result<(Vec<u8>, u32, u32)> {
             return Err(E_FAIL.into());
         }
         // Old icons have no transparency at all.
-        let opaque = p.chunks_exact(4).all(|c| c[3] == 0);
-        for c in p.chunks_exact_mut(4) {
+        let opaque = p.as_chunks::<4>().0.iter().all(|c| c[3] == 0);
+        for c in p.as_chunks_mut::<4>().0 {
             if opaque {
                 c[3] = 255;
             }
@@ -98,7 +98,7 @@ pub fn icon(id: &str, size: i32) -> Result<(Vec<u8>, u32, u32)> {
 /// The same icon as a .bmp file with transparency, for the panel.
 pub fn icon_file(id: &str, size: i32) -> Result<Vec<u8>> {
     let (mut p, w, h) = icon(id, size)?;
-    for c in p.chunks_exact_mut(4) {
+    for c in p.as_chunks_mut::<4>().0 {
         for i in 0..3 {
             c[i] = (c[i] as u32 * 255 / (c[3] as u32).max(1)) as u8;
         }

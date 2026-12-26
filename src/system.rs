@@ -93,7 +93,7 @@ pub struct Covered {
     pub game: bool,
 }
 
-/// Only window positions and styles are read; no other process is ever opened.
+/// Only window positions and styles are read.
 pub fn covered(screens: &[Screen]) -> Covered {
     unsafe extern "system" fn each(h: HWND, l: LPARAM) -> BOOL {
         let b = &mut *(l.0 as *mut Search);
